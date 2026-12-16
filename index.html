@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FloraGuide - AI Plant Identification & Care Assistant</title>
+    <meta name="description" content="FloraGuide — AI-powered plant identification from photos, detailed care instructions, health diagnostics, growth tracking, and botanical chatbot." />
+    
+    <!-- Favicon -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <!-- Canonical URL (Update APP_URL post-deploy if needed) -->
+    <link rel="canonical" href="https://ais-pre-tuvhtq43loo5l6nmjf2v77-699579283272.europe-west2.run.app" />
+
+    <!-- Open Graph Meta Tags -->
+    <meta property="og:title" content="FloraGuide - AI Plant Identification & Care Assistant" />
+    <meta property="og:description" content="AI-powered plant identification from photos, detailed care instructions, health diagnostics, growth tracking, and botanical chatbot." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/social_preview.jpg" />
+    <meta property="og:url" content="https://ais-pre-tuvhtq43loo5l6nmjf2v77-699579283272.europe-west2.run.app" />
+
+    <!-- Twitter Card Meta Tags -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="FloraGuide - AI Plant Identification & Care Assistant" />
+    <meta name="twitter:description" content="AI-powered plant identification from photos, detailed care instructions, health diagnostics, growth tracking, and botanical chatbot." />
+    <meta name="twitter:image" content="/social_preview.jpg" />
+
+    <script>
+      // Wrap WebSocket constructor to prevent Vite client HMR connection attempts in iframe environment
+      (function() {
+        if (typeof window !== 'undefined' && window.WebSocket) {
+          var RealWebSocket = window.WebSocket;
+          window.WebSocket = function(url, protocols) {
+            var urlStr = String(url || '');
+            // Only intercept Vite HMR client WebSockets (which connect without protocol or for vite-hmr)
+            if (urlStr.includes('/@vite/') || urlStr.includes('vite-hmr') || (!urlStr.includes('/live') && !urlStr.includes('/api/live'))) {
+              var fakeWs = new EventTarget();
+              fakeWs.readyState = 3; // CLOSED
+              fakeWs.binaryType = 'blob';
+              fakeWs.bufferedAmount = 0;
+              fakeWs.extensions = '';
+              fakeWs.protocol = '';
+              fakeWs.url = urlStr;
+              fakeWs.send = function() {};
+              fakeWs.close = function() {};
+              fakeWs.onopen = null;
+              fakeWs.onclose = null;
+              fakeWs.onerror = null;
+              fakeWs.onmessage = null;
+              return fakeWs;
+            }
+            return new RealWebSocket(url, protocols);
+          };
+          window.WebSocket.prototype = RealWebSocket.prototype;
+          window.WebSocket.CONNECTING = 0;
+          window.WebSocket.OPEN = 1;
+          window.WebSocket.CLOSING = 2;
+          window.WebSocket.CLOSED = 3;
+        }
+      })();
+
+      // Ignore Vite HMR WebSocket errors & user permission dismissal/denials per environment constraints
+      window.addEventListener('error', function(event) {
+        var msg = (event && (event.message || (event.error && event.error.message))) || '';
+        if (
+          typeof msg === 'string' &&
+          (msg.includes('WebSocket') ||
+           msg.includes('[vite]') ||
+           msg.includes('WebSocket closed without opened') ||
+           msg.includes('WebSocket connection to') ||
+           msg.includes('Microphone access denied') ||
+           msg.includes('Permission dismissed') ||
+           msg.includes('Permission denied') ||
+           msg.includes('NotAllowedError') ||
+           (event.filename && event.filename.includes('@vite/client')))
+        ) {
+          event.preventDefault();
+          if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+          return true;
+        }
+      }, true);
+
+      window.addEventListener('unhandledrejection', function(event) {
+        var reasonMsg = '';
+        if (event && event.reason) {
+          reasonMsg = typeof event.reason === 'string' ? event.reason : (event.reason.message || String(event.reason));
+        }
+        if (
+          reasonMsg &&
+          (reasonMsg.includes('WebSocket') ||
+           reasonMsg.includes('[vite]') ||
+           reasonMsg.includes('WebSocket closed without opened') ||
+           reasonMsg.includes('Microphone access denied') ||
+           reasonMsg.includes('Permission dismissed') ||
+           reasonMsg.includes('Permission denied') ||
+           reasonMsg.includes('NotAllowedError'))
+        ) {
+          event.preventDefault();
+          if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+        }
+      }, true);
+
+      // Filter console.error for harmless dev websocket closures and user permission dismissals
+      (function() {
+        var origConsoleError = console.error;
+        console.error = function() {
+          var args = Array.prototype.slice.call(arguments);
+          var joined = args.map(function(a) { return typeof a === 'object' ? (a && a.message ? a.message : JSON.stringify(a)) : String(a); }).join(' ');
+          if (
+            joined.includes('WebSocket closed without opened') ||
+            (joined.includes('[vite]') && joined.includes('WebSocket')) ||
+            joined.includes('Microphone access denied') ||
+            joined.includes('Permission dismissed') ||
+            joined.includes('Permission denied')
+          ) {
+            console.warn.apply(console, arguments);
+            return;
+          }
+          origConsoleError.apply(console, arguments);
+        };
+      })();
+
+      // Ensure window.fetch has both getter and setter so third-party polyfills or scripts cannot throw "Cannot set property fetch of #<Window> which has only a getter"
+      (function() {
+        try {
+          if (typeof window !== 'undefined') {
+            let activeFetch = window.fetch ? window.fetch.bind(window) : undefined;
+            Object.defineProperty(window, 'fetch', {
+              get: function() {
+                return activeFetch;
+              },
+              set: function(fn) {
+                activeFetch = fn;
+              },
+              configurable: true,
+              enumerable: true,
+            });
+          }
+        } catch (e) {
+          // Graceful fallback
+        }
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=Plus+Jakarta+Sans:ital,wght@0,400..700;1,400..600&display=swap" rel="stylesheet">
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

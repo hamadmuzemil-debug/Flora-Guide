@@ -1,0 +1,6 @@
+{
+  "name": "FloraGuide",
+  "description": "AI-powered plant identification from photos, detailed care instructions, health diagnostics, watering schedules, and expert gardening chat.",
+  "requestFramePermissions": ["camera", "geolocation", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

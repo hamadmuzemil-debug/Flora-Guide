@@ -1,0 +1,341 @@
+@import "tailwindcss";
+
+/* Enable class-based dark mode in Tailwind v4 */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --bg-cream: #fffbf5;
+    --accent-coral: #ff6b6b;
+    --accent-yellow: #ffd166;
+    --accent-blue: #38bdf8;
+    --accent-lime: #10b981;
+  }
+
+  body {
+    background-color: #faf9f5;
+    color: #262320;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+
+  h1, h2, h3, h4, .font-heading, .font-serif {
+    font-family: 'Fraunces', Georgia, serif;
+    font-optical-sizing: auto;
+    letter-spacing: -0.02em;
+  }
+}
+
+/* ==========================================================================
+   INTELLIGENT DARK MODE GLOBAL ARCHITECTURE
+   Follows modern design systems:
+   - White / light surfaces -> rich dark charcoal/forest tones
+   - Dark headings & text -> crisp white (#f8fafc / #ffffff)
+   - Secondary text -> soft legible gray (#d6d3d1)
+   - Preserves vibrant emerald greens, semantic alerts, photos & buttons
+   ========================================================================== */
+
+.dark {
+  color-scheme: dark;
+}
+
+.dark body {
+  background-color: #0c0f0d;
+  color: #f5f5f4;
+}
+
+/* 1. Surfaces: White cards and light backgrounds become deep charcoal/near-black */
+.dark .bg-white {
+  background-color: #121614 !important;
+}
+
+.dark .bg-white\/90,
+.dark .bg-white\/80,
+.dark .bg-white\/95 {
+  background-color: rgba(18, 22, 20, 0.94) !important;
+}
+
+.dark .bg-stone-50 {
+  background-color: #171c19 !important;
+}
+
+.dark .bg-stone-100,
+.dark .bg-stone-100\/80 {
+  background-color: #1c221e !important;
+}
+
+.dark .bg-stone-200,
+.dark .bg-stone-200\/80,
+.dark .bg-stone-200\/60 {
+  background-color: #242c27 !important;
+}
+
+.dark .bg-\[\#fef6ee\],
+.dark .bg-\[\#fbf9f5\],
+.dark .bg-amber-50,
+.dark .bg-amber-50\/50,
+.dark .bg-sky-50\/50 {
+  background-color: #171c19 !important;
+}
+
+.dark .bg-gradient-to-r.from-\[\#fae8d8\]\/90,
+.dark .bg-gradient-to-br.from-\[\#e8f5e9\]\/90 {
+  background-image: linear-gradient(to bottom right, #161c18, #131715, #171d19) !important;
+}
+
+/* 2. Text Inversion: Dark text flips to crisp white and soft light gray */
+.dark .text-stone-900,
+.dark .text-stone-800,
+.dark .text-stone-950,
+.dark .text-gray-900,
+.dark .text-gray-800,
+.dark .text-black,
+.dark .text-emerald-950 {
+  color: #ffffff !important;
+}
+
+.dark .text-stone-700,
+.dark .text-stone-600,
+.dark .text-gray-700,
+.dark .text-gray-600 {
+  color: #e2e0dc !important;
+}
+
+.dark .text-stone-500,
+.dark .text-gray-500 {
+  color: #a8a29e !important;
+}
+
+/* 3. Inversion of dark buttons/chips:
+   Pure black/stone-900 buttons in light mode reasonably invert to white buttons with dark text in dark mode */
+.dark button.bg-stone-900,
+.dark a.bg-stone-900 {
+  background-color: #ffffff !important;
+  color: #0c0f0d !important;
+}
+
+.dark button.bg-stone-900 svg,
+.dark a.bg-stone-900 svg,
+.dark button.bg-stone-900 span,
+.dark a.bg-stone-900 span {
+  color: #0c0f0d !important;
+}
+
+/* 4. Borders: Light dividers become subtle dark borders */
+.dark .border-stone-100,
+.dark .border-stone-200,
+.dark .border-stone-200\/80,
+.dark .border-stone-200\/70,
+.dark .border-stone-300,
+.dark .border-gray-200,
+.dark .border-gray-300,
+.dark .border-amber-200\/50,
+.dark .border-amber-200\/80,
+.dark .border-sky-200 {
+  border-color: #27312a !important;
+}
+
+/* 5. Form inputs, textareas, selects */
+.dark input[type="text"],
+.dark input[type="number"],
+.dark input[type="search"],
+.dark textarea,
+.dark select {
+  background-color: #171c19 !important;
+  color: #ffffff !important;
+  border-color: #2f3a32 !important;
+}
+
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #78716c !important;
+}
+
+/* 6. PRESERVE GREEN COLORS AND INTENDED ACCENTS - DO NOT INVERT */
+.dark .bg-emerald-600,
+.dark .bg-emerald-700,
+.dark .bg-emerald-800,
+.dark .bg-emerald-900,
+.dark .bg-\[\#388e3c\] {
+  background-color: #059669 !important;
+  color: #ffffff !important;
+}
+
+.dark .bg-emerald-600 *,
+.dark .bg-emerald-700 *,
+.dark .bg-emerald-800 *,
+.dark .bg-emerald-900 * {
+  color: #ffffff !important;
+}
+
+.dark .text-emerald-600,
+.dark .text-emerald-500,
+.dark .text-emerald-400 {
+  color: #34d399 !important;
+}
+
+.dark .border-emerald-500,
+.dark .border-emerald-600 {
+  border-color: #059669 !important;
+}
+
+/* Semantic colored CTAs remain vibrant with pure white text */
+.dark .bg-\[\#ff6b6b\],
+.dark .bg-rose-500,
+.dark .bg-rose-600 {
+  background-color: #ff6b6b !important;
+  color: #ffffff !important;
+}
+
+.dark .bg-\[\#ff6b6b\] *,
+.dark .bg-rose-500 *,
+.dark .bg-rose-600 * {
+  color: #ffffff !important;
+}
+
+.dark .bg-sky-500,
+.dark .bg-sky-600 {
+  background-color: #0ea5e9 !important;
+  color: #ffffff !important;
+}
+
+.dark .bg-sky-500 *,
+.dark .bg-sky-600 * {
+  color: #ffffff !important;
+}
+
+.dark .bg-violet-600 {
+  background-color: #7c3aed !important;
+  color: #ffffff !important;
+}
+
+.dark .bg-violet-600 * {
+  color: #ffffff !important;
+}
+
+/* 7. Text that is explicitly white remains crisp white */
+.dark .text-white {
+  color: #ffffff !important;
+}
+
+/* 8. Specimen and plant photos stay full natural color */
+.dark img {
+  filter: none !important;
+}
+
+/* Modals & Dropdown Elevation */
+.dark .shadow-sm,
+.dark .shadow-md,
+.dark .shadow-lg,
+.dark .shadow-xl {
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5) !important;
+}
+
+/* Pulsing Laser Scanner Animation */
+@keyframes laserScan {
+  0% {
+    top: 2%;
+    opacity: 0.85;
+  }
+  50% {
+    top: 94%;
+    opacity: 1;
+  }
+  100% {
+    top: 2%;
+    opacity: 0.85;
+  }
+}
+
+.animate-laser-scan {
+  animation: laserScan 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+/* Custom markdown body styling */
+.markdown-body {
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3 {
+  font-family: 'Fraunces', Georgia, serif;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-top: 1rem;
+  margin-bottom: 0.5rem;
+  color: #1e293b;
+}
+
+.markdown-body p {
+  margin-bottom: 0.65rem;
+}
+
+.markdown-body p:last-child {
+  margin-bottom: 0;
+}
+
+.markdown-body ul,
+.markdown-body ol {
+  padding-left: 1.25rem;
+  margin-bottom: 0.65rem;
+}
+
+.markdown-body ul {
+  list-style-type: disc;
+}
+
+.markdown-body ol {
+  list-style-type: decimal;
+}
+
+.markdown-body li {
+  margin-bottom: 0.35rem;
+}
+
+.markdown-body strong {
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.markdown-body code {
+  background-color: #f1f5f9;
+  padding: 0.2rem 0.4rem;
+  border-radius: 0.375rem;
+  font-size: 0.8rem;
+  font-family: monospace;
+  color: #0f172a;
+}
+
+/* Hide scrollbar for Chrome, Safari and Opera */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Hide scrollbar for IE, Edge and Firefox */
+.no-scrollbar {
+  -ms-overflow-style: none;  /* IE and Edge */
+  scrollbar-width: none;  /* Firefox */
+}
+
+.dark .markdown-body {
+  color: #e2e8f0 !important;
+}
+
+.dark .markdown-body h1,
+.dark .markdown-body h2,
+.dark .markdown-body h3 {
+  color: #f8fafc !important;
+}
+
+.dark .markdown-body strong {
+  color: #ffffff !important;
+}
+
+.dark .markdown-body code {
+  background-color: #1e293b !important;
+  color: #93c5fd !important;
+}
