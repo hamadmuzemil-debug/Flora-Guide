@@ -21,6 +21,12 @@ import {
   Database,
   Search,
   X,
+  Flame,
+  Home,
+  Sun,
+  ShieldCheck,
+  ShieldAlert,
+  Image as ImageIcon,
 } from "lucide-react";
 import { SavedPlant } from "../types";
 import {
@@ -28,6 +34,17 @@ import {
   getFertilizingStatus,
   formatDate,
 } from "../utils/imageHelper";
+import {
+  classifyLightNeed,
+  getGardenStreakSummary,
+  getPetSafetyInfo,
+  getPlantPersonality,
+  getRoomSummary,
+  LIGHT_BUCKET_LABELS,
+  LightBucket,
+  PLANT_ROOMS,
+  resolvePlantRoom,
+} from "../utils/plantFun";
 import { useLanguage } from "../context/LanguageContext";
 import { PlantHealthBar } from "./PlantHealthBar";
 import { sharePlantCareCard } from "../utils/gardenExport";
@@ -43,6 +60,8 @@ interface MyGardenProps {
   onLoadStarterPlants?: () => void;
   onOpenReminders?: () => void;
   onOpenExport?: () => void;
+  onUpdatePlantRoom?: (plantId: string, room: string) => void;
+  onOpenReportCard?: (plant: SavedPlant) => void;
 }
 
 export const MyGarden: React.FC<MyGardenProps> = ({
@@ -56,11 +75,17 @@ export const MyGarden: React.FC<MyGardenProps> = ({
   onLoadStarterPlants,
   onOpenReminders,
   onOpenExport,
+  onUpdatePlantRoom,
+  onOpenReportCard,
 }) => {
   const { t } = useLanguage();
   const [filter, setFilter] = useState<"all" | "needs-water" | "fertilizing">("all");
+  const [roomFilter, setRoomFilter] = useState<string>("all");
+  const [lightFilter, setLightFilter] = useState<"all" | LightBucket>("all");
+  const [petFilter, setPetFilter] = useState<"all" | "pet-safe" | "cat-safe" | "dog-safe" | "caution">("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [sharedToast, setSharedToast] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const handleShareCard = async (e: React.MouseEvent, plant: SavedPlant) => {
     e.stopPropagation();
@@ -85,20 +110,47 @@ export const MyGarden: React.FC<MyGardenProps> = ({
     return score;
   };
 
+  const streakSummary = getGardenStreakSummary(savedPlants);
+  const roomSummaries = getRoomSummary(savedPlants);
+  const petSafeCount = savedPlants.filter((p) => getPetSafetyInfo(p.plantData?.toxicity).isPetSafe).length;
+  const hasActiveRoomOrSafetyFilter =
+    roomFilter !== "all" || lightFilter !== "all" || petFilter !== "all";
+
   const filteredPlants = savedPlants.filter((plant) => {
-    // 1. Search Query Filter (Nickname, Species Name / Scientific Name, Common Name)
+    // 1. Search Query Filter (Nickname, Species Name / Scientific Name, Common Name, Room)
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       const matchNickname = plant.nickname?.toLowerCase().includes(q);
       const matchCommon = plant.plantData?.commonName?.toLowerCase().includes(q);
       const matchScientific = plant.plantData?.scientificName?.toLowerCase().includes(q);
       const matchSpecies = plant.plantData?.family?.toLowerCase().includes(q);
-      if (!matchNickname && !matchCommon && !matchScientific && !matchSpecies) {
+      const matchRoom = resolvePlantRoom(plant).toLowerCase().includes(q);
+      if (!matchNickname && !matchCommon && !matchScientific && !matchSpecies && !matchRoom) {
         return false;
       }
     }
 
-    // 2. Tab Filter
+    // 2. Room Filter
+    if (roomFilter !== "all" && resolvePlantRoom(plant) !== roomFilter) {
+      return false;
+    }
+
+    // 3. Light Filter
+    if (lightFilter !== "all") {
+      const bucket = classifyLightNeed(plant.plantData?.careInstructions?.light?.level);
+      if (bucket !== lightFilter) return false;
+    }
+
+    // 4. Pet-Safety Filter
+    if (petFilter !== "all") {
+      const pet = getPetSafetyInfo(plant.plantData?.toxicity);
+      if (petFilter === "pet-safe" && !pet.isPetSafe) return false;
+      if (petFilter === "cat-safe" && !pet.isCatSafe) return false;
+      if (petFilter === "dog-safe" && !pet.isDogSafe) return false;
+      if (petFilter === "caution" && pet.isPetSafe) return false;
+    }
+
+    // 5. Tab Filter
     const wStatus = getWateringStatus(plant.lastWateredDate, plant.wateringIntervalDays);
     const fStatus = getFertilizingStatus(
       plant.lastFertilizedDate,
@@ -209,6 +261,43 @@ export const MyGarden: React.FC<MyGardenProps> = ({
       {sharedToast && (
         <div className="p-3 rounded-2xl bg-teal-800 text-white text-xs font-semibold text-center shadow-lg animate-in fade-in">
           {sharedToast}
+        </div>
+      )}
+
+      {/* Care Streaks & Room/Pet-Safety Summary Strip */}
+      {savedPlants.length > 0 && (
+        <div className="bg-white dark:bg-[#121614] rounded-2xl border border-stone-200 dark:border-stone-800 px-5 py-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-4 text-xs">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 tabular-nums">
+            <div className="flex items-center gap-2 text-stone-800 dark:text-stone-200">
+              <Flame className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>
+                <strong className="text-stone-900 dark:text-white">{streakSummary.bestStreak}</strong>{" "}
+                best watering streak
+              </span>
+            </div>
+            <span className="text-stone-300 dark:text-stone-700 hidden sm:inline" aria-hidden="true">|</span>
+            <div className="flex items-center gap-2 text-stone-800 dark:text-stone-200">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>
+                <strong className="text-stone-900 dark:text-white">{petSafeCount}</strong> of{" "}
+                {savedPlants.length} pet-safe
+              </span>
+            </div>
+            <span className="text-stone-300 dark:text-stone-700 hidden sm:inline" aria-hidden="true">|</span>
+            <div className="flex items-center gap-2 text-stone-800 dark:text-stone-200">
+              <Home className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+              <span>
+                <strong className="text-stone-900 dark:text-white">{roomSummaries.length}</strong>{" "}
+                {roomSummaries.length === 1 ? "room" : "rooms"} tracked
+              </span>
+            </div>
+          </div>
+
+          {streakSummary.topStreakPlant && (streakSummary.topStreakPlant.wateringStreak || 0) > 0 && (
+            <span className="text-2xs text-amber-800 dark:text-amber-300 font-semibold">
+              Top streak: {streakSummary.topStreakPlant.nickname} ({streakSummary.topStreakPlant.wateringStreak})
+            </span>
+          )}
         </div>
       )}
 
@@ -347,18 +436,89 @@ export const MyGarden: React.FC<MyGardenProps> = ({
             </div>
           </div>
 
-          {/* Active Search Result Pill Indicator */}
-          {searchQuery && (
+          {/* Room-by-Room Light & Pet-Safety Filter Bar */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2">
+            <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#121614] border border-stone-200 dark:border-stone-800 text-xs">
+              <Home className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+              <span className="text-stone-500 dark:text-stone-400 shrink-0">Room</span>
+              <select
+                aria-label="Filter by room"
+                value={roomFilter}
+                onChange={(e) => setRoomFilter(e.target.value)}
+                className="flex-1 bg-transparent font-semibold text-stone-800 dark:text-stone-100 focus:outline-none cursor-pointer"
+              >
+                <option value="all">All Rooms ({savedPlants.length})</option>
+                {PLANT_ROOMS.map((room) => {
+                  const summary = roomSummaries.find((r) => r.room === room);
+                  if (!summary) return null;
+                  return (
+                    <option key={room} value={room}>
+                      {room} ({summary.count})
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+
+            <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#121614] border border-stone-200 dark:border-stone-800 text-xs">
+              <Sun className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="text-stone-500 dark:text-stone-400 shrink-0">Light</span>
+              <select
+                aria-label="Filter by light level"
+                value={lightFilter}
+                onChange={(e) => setLightFilter(e.target.value as "all" | LightBucket)}
+                className="flex-1 bg-transparent font-semibold text-stone-800 dark:text-stone-100 focus:outline-none cursor-pointer"
+              >
+                <option value="all">All Light Levels</option>
+                {(Object.keys(LIGHT_BUCKET_LABELS) as LightBucket[]).map((bucket) => (
+                  <option key={bucket} value={bucket}>
+                    {LIGHT_BUCKET_LABELS[bucket]}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#121614] border border-stone-200 dark:border-stone-800 text-xs">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+              <span className="text-stone-500 dark:text-stone-400 shrink-0">Pets</span>
+              <select
+                aria-label="Filter by pet safety"
+                value={petFilter}
+                onChange={(e) =>
+                  setPetFilter(
+                    e.target.value as "all" | "pet-safe" | "cat-safe" | "dog-safe" | "caution"
+                  )
+                }
+                className="flex-1 bg-transparent font-semibold text-stone-800 dark:text-stone-100 focus:outline-none cursor-pointer"
+              >
+                <option value="all">All Plants</option>
+                <option value="pet-safe">Pet-Safe (Cats & Dogs)</option>
+                <option value="cat-safe">Cat-Safe Only</option>
+                <option value="dog-safe">Dog-Safe Only</option>
+                <option value="caution">Caution (Toxic to Pets)</option>
+              </select>
+            </label>
+          </div>
+
+          {/* Active Search or Room/Safety Reset */}
+          {(searchQuery || hasActiveRoomOrSafetyFilter) && (
             <div className="flex items-center justify-between text-xs text-stone-500 pt-1">
-              <span>
-                Found <strong className="text-stone-800">{filteredPlants.length}</strong> matching plants for <span className="font-mono text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">"{searchQuery}"</span>
+              <span className="tabular-nums">
+                Showing <strong className="text-stone-800 dark:text-white">{filteredPlants.length}</strong> of{" "}
+                {savedPlants.length} plants
+                {searchQuery ? ` matching "${searchQuery}"` : ""}
               </span>
               <button
                 type="button"
-                onClick={() => setSearchQuery("")}
-                className="text-3xs text-emerald-700 hover:underline font-semibold cursor-pointer"
+                onClick={() => {
+                  setSearchQuery("");
+                  setRoomFilter("all");
+                  setLightFilter("all");
+                  setPetFilter("all");
+                }}
+                className="text-2xs text-emerald-700 dark:text-emerald-400 hover:underline font-semibold cursor-pointer"
               >
-                Reset Search
+                Reset Filters
               </button>
             </div>
           )}
@@ -418,6 +578,29 @@ export const MyGarden: React.FC<MyGardenProps> = ({
                 Clear Search
               </button>
             </>
+          ) : hasActiveRoomOrSafetyFilter ? (
+            <>
+              <div className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 flex items-center justify-center mx-auto">
+                <Home className="w-6 h-6" />
+              </div>
+              <h4 className="font-serif font-bold text-stone-900 dark:text-white text-base">
+                No plants match those room or safety filters
+              </h4>
+              <p className="text-xs text-stone-500 dark:text-stone-400 font-sans">
+                Try switching rooms, light level, or pet-safety filters to see your full collection.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setRoomFilter("all");
+                  setLightFilter("all");
+                  setPetFilter("all");
+                }}
+                className="px-4 py-2 rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold cursor-pointer transition-colors"
+              >
+                Clear Filters
+              </button>
+            </>
           ) : (
             <>
               <CheckCircle2 className="w-10 h-10 text-emerald-700 mx-auto" />
@@ -448,6 +631,11 @@ export const MyGarden: React.FC<MyGardenProps> = ({
                 ? plant.growthLogs[plant.growthLogs.length - 1]
                 : null;
             const fertProfile = plant.plantData?.careInstructions?.fertilizing;
+            const personality = getPlantPersonality(plant);
+            const plantRoom = resolvePlantRoom(plant);
+            const lightBucket = classifyLightNeed(plant.plantData?.careInstructions?.light?.level);
+            const petInfo = getPetSafetyInfo(plant.plantData?.toxicity);
+            const currentStreak = typeof plant.wateringStreak === "number" ? plant.wateringStreak : 0;
 
             return (
               <div
@@ -504,18 +692,29 @@ export const MyGarden: React.FC<MyGardenProps> = ({
                   </button>
 
                   <button
+                    type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (
-                        confirm(`Remove "${plant.nickname}" from your garden journal?`)
-                      ) {
+                      if (confirmDeleteId === plant.id) {
+                        setConfirmDeleteId(null);
                         onDeletePlant(plant.id);
+                      } else {
+                        setConfirmDeleteId(plant.id);
+                        setTimeout(() => {
+                          setConfirmDeleteId((curr) => (curr === plant.id ? null : curr));
+                        }, 3500);
                       }
                     }}
-                    className="absolute top-3 right-3 p-2 bg-stone-950/70 hover:bg-rose-900 text-white rounded-full transition-colors backdrop-blur-md shadow-md cursor-pointer"
-                    aria-label="Delete plant"
+                    className={`absolute top-3 right-3 px-2 py-2 rounded-full transition-colors backdrop-blur-md shadow-md cursor-pointer flex items-center gap-1 ${
+                      confirmDeleteId === plant.id
+                        ? "bg-rose-700 text-white text-3xs font-bold"
+                        : "bg-stone-950/70 hover:bg-rose-900 text-white"
+                    }`}
+                    aria-label={confirmDeleteId === plant.id ? "Confirm remove plant" : "Delete plant"}
+                    title={confirmDeleteId === plant.id ? "Click again to confirm removal" : "Move to Recycle Bin"}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
+                    {confirmDeleteId === plant.id && <span>Remove?</span>}
                   </button>
 
                   <div className="absolute bottom-3 left-3 right-3 text-white">
@@ -530,6 +729,66 @@ export const MyGarden: React.FC<MyGardenProps> = ({
 
                 {/* Card Body & Actions */}
                 <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
+                  {/* Personality, Streak & Light/Pet Metadata */}
+                  <div className="space-y-2 border-b border-stone-100 dark:border-stone-800 pb-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-serif font-semibold text-emerald-900 dark:text-emerald-300 truncate">
+                        “{personality.title}”
+                      </span>
+                      {currentStreak > 0 && (
+                        <span className="text-2xs font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1 shrink-0 tabular-nums">
+                          <Flame className="w-3.5 h-3.5" />
+                          {currentStreak}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-stone-600 dark:text-stone-400">
+                      <span>{LIGHT_BUCKET_LABELS[lightBucket]}</span>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        className={`inline-flex items-center gap-1 font-medium ${
+                          petInfo.isPetSafe
+                            ? "text-emerald-700 dark:text-emerald-400"
+                            : "text-rose-700 dark:text-rose-400"
+                        }`}
+                      >
+                        {petInfo.isPetSafe ? (
+                          <ShieldCheck className="w-3 h-3" />
+                        ) : (
+                          <ShieldAlert className="w-3 h-3" />
+                        )}
+                        {petInfo.shortLabel}
+                      </span>
+                    </div>
+
+                    {onUpdatePlantRoom ? (
+                      <div
+                        className="flex items-center gap-1.5 text-2xs text-stone-600 dark:text-stone-400 pt-0.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Home className="w-3 h-3 text-teal-700 dark:text-teal-400 shrink-0" />
+                        <select
+                          aria-label={`Change room for ${plant.nickname}`}
+                          value={plantRoom}
+                          onChange={(e) => onUpdatePlantRoom(plant.id, e.target.value)}
+                          className="bg-transparent font-semibold text-stone-700 dark:text-stone-300 focus:outline-none cursor-pointer hover:text-emerald-700 dark:hover:text-emerald-400"
+                        >
+                          {PLANT_ROOMS.map((room) => (
+                            <option key={room} value={room}>
+                              {room}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5 text-2xs text-stone-600 dark:text-stone-400">
+                        <Home className="w-3 h-3 text-teal-700 dark:text-teal-400 shrink-0" />
+                        <span>{plantRoom}</span>
+                      </div>
+                    )}
+                  </div>
+
                   {/* HEALTH BAR DISPLAY */}
                   <PlantHealthBar healthScore={healthScore} size="md" />
 
@@ -588,18 +847,34 @@ export const MyGarden: React.FC<MyGardenProps> = ({
 
                   {/* Actions Row */}
                   <div className="pt-3 border-t border-stone-100 space-y-2">
-                    {onOpenGrowthTracker && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenGrowthTracker(plant);
-                        }}
-                        className="w-full py-2 px-3 bg-teal-50 hover:bg-teal-100 text-teal-900 font-bold text-xs rounded-xl transition-colors flex items-center justify-center gap-2 border border-teal-200 cursor-pointer"
-                      >
-                        <TrendingUp className="w-3.5 h-3.5 text-teal-700" />
-                        <span>Growth Tracker Graph</span>
-                      </button>
-                    )}
+                    <div className="grid grid-cols-2 gap-2">
+                      {onOpenGrowthTracker && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenGrowthTracker(plant);
+                          }}
+                          className="py-2 px-3 bg-teal-50 hover:bg-teal-100 text-teal-900 font-bold text-xs rounded-xl transition-colors flex items-center justify-center gap-1.5 border border-teal-200 cursor-pointer"
+                        >
+                          <TrendingUp className="w-3.5 h-3.5 text-teal-700" />
+                          <span>Growth</span>
+                        </button>
+                      )}
+
+                      {onOpenReportCard && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenReportCard(plant);
+                          }}
+                          className="py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-xs rounded-xl transition-colors flex items-center justify-center gap-1.5 border border-amber-200 cursor-pointer"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5 text-amber-700" />
+                          <span>Report Card</span>
+                        </button>
+                      )}
+                    </div>
 
                     <div className="grid grid-cols-2 gap-2">
                       <button

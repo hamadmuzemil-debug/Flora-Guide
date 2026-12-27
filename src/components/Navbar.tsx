@@ -13,14 +13,17 @@ import {
   Moon,
   ChevronLeft,
   ChevronRight,
-  Mic,
   Bell,
   Database,
   Volume2,
   VolumeX,
+  BarChart3,
 } from "lucide-react";
 import { useLanguage, LANGUAGE_NAMES, SupportedLanguage } from "../context/LanguageContext";
 import { useTheme } from "../context/ThemeContext";
+import { useSubscription } from "../context/SubscriptionContext";
+import { useAuth } from "../context/AuthContext";
+import { OWNER_EMAIL } from "../utils/firestoreAdminMetrics";
 import { UserAuthWidget } from "./UserAuthWidget";
 import { isVoiceEnabled, setVoiceEnabled } from "../utils/speechVoice";
 import botanicalLogoImg from "../assets/images/botanical_logo_1787673159081.jpg";
@@ -44,9 +47,9 @@ interface NavbarProps {
   savedCount: number;
   onHome?: () => void;
   isLanding?: boolean;
-  onOpenLiveVoice?: () => void;
   onOpenReminders?: () => void;
   onOpenExport?: () => void;
+  onOpenBetaStats?: () => void;
   dueWateringCount?: number;
 }
 
@@ -58,13 +61,18 @@ export const Navbar: React.FC<NavbarProps> = ({
   savedCount,
   onHome,
   isLanding = false,
-  onOpenLiveVoice,
   onOpenReminders,
   onOpenExport,
+  onOpenBetaStats,
   dueWateringCount = 0,
 }) => {
   const { t, language, setLanguage } = useLanguage();
   const { theme, toggleTheme } = useTheme();
+  const { isPremium, openUpgradeModal } = useSubscription();
+  const { user } = useAuth();
+  const isOwner = Boolean(
+    user?.emailVerified && (user?.email || "").toLowerCase() === OWNER_EMAIL.toLowerCase()
+  );
   const navScrollRef = useRef<HTMLDivElement>(null);
   const [voiceOn, setVoiceOn] = useState<boolean>(() => isVoiceEnabled());
 
@@ -381,40 +389,24 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            {/* Sleek Botanist Voice Controls: Live Assistant & Master Voice Mute */}
-            <div className="flex items-center bg-stone-100 dark:bg-stone-800 rounded-xl p-0.5 border border-stone-200/60 dark:border-stone-700/60">
-              {onOpenLiveVoice && (
-                <button
-                  type="button"
-                  onClick={onOpenLiveVoice}
-                  className="px-2 py-1 rounded-lg bg-emerald-800 hover:bg-emerald-700 text-white transition-all cursor-pointer shadow-3xs flex items-center gap-1 text-xs font-bold"
-                  title="FloraVoice Live: Conversational audio with Gemini Live"
-                  aria-label="Open Botanist Voice"
-                >
-                  <Mic className="w-3.5 h-3.5 text-emerald-300 animate-pulse" />
-                  <span className="hidden md:inline">Voice</span>
-                </button>
+            {/* Master Read-Aloud Speaker Toggle - Distinctive Green (ON) vs Crimson (OFF) */}
+            <button
+              type="button"
+              onClick={handleToggleVoiceMaster}
+              className={`p-1.5 sm:p-2 rounded-xl transition-all cursor-pointer flex items-center justify-center ${
+                voiceOn
+                  ? "bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs ring-1 ring-emerald-500/50"
+                  : "bg-rose-500 hover:bg-rose-600 text-white shadow-xs ring-1 ring-rose-400/50"
+              }`}
+              title={voiceOn ? "Speaker read-aloud is ON (Click to mute)" : "Speaker read-aloud is OFF / MUTED (Click to enable)"}
+              aria-label={voiceOn ? "Turn off speaker read-aloud" : "Turn on speaker read-aloud"}
+            >
+              {voiceOn ? (
+                <Volume2 className="w-4 h-4 text-white" />
+              ) : (
+                <VolumeX className="w-4 h-4 text-white" />
               )}
-
-              {/* Master Voice Audio On/Off Toggle - Distinctive Green (ON) vs Crimson (OFF) */}
-              <button
-                type="button"
-                onClick={handleToggleVoiceMaster}
-                className={`p-1.5 rounded-lg transition-all cursor-pointer flex items-center justify-center ${
-                  voiceOn
-                    ? "bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs ring-1 ring-emerald-500/50"
-                    : "bg-rose-500 hover:bg-rose-600 text-white shadow-xs ring-1 ring-rose-400/50"
-                }`}
-                title={voiceOn ? "Speaker voice audio is ON (Click to mute)" : "Speaker voice audio is OFF / MUTED (Click to enable)"}
-                aria-label={voiceOn ? "Turn off speaker voice" : "Turn on speaker voice"}
-              >
-                {voiceOn ? (
-                  <Volume2 className="w-3.5 h-3.5 text-white animate-pulse" />
-                ) : (
-                  <VolumeX className="w-3.5 h-3.5 text-white" />
-                )}
-              </button>
-            </div>
+            </button>
 
             {/* Dark Mode Toggle */}
             <button
@@ -449,6 +441,34 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ))}
               </select>
             </div>
+
+            {/* Premium Membership Button */}
+            <button
+              id="navbar-upgrade-btn"
+              type="button"
+              onClick={() => openUpgradeModal()}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                isPremium
+                  ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60"
+                  : "bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs"
+              }`}
+            >
+              {isPremium ? "Premium" : "Upgrade"}
+            </button>
+
+            {/* Owner-Only Private Beta Stats Button */}
+            {isOwner && onOpenBetaStats && (
+              <button
+                id="navbar-owner-stats-btn"
+                type="button"
+                onClick={onOpenBetaStats}
+                className="p-1.5 sm:p-2 rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-emerald-700 dark:text-emerald-400 transition-colors cursor-pointer"
+                title="Beta Cost & Reliability Dashboard"
+                aria-label="Open Beta Cost & Reliability Dashboard"
+              >
+                <BarChart3 className="w-4 h-4" />
+              </button>
+            )}
 
             {/* Google Authentication & Profile Widget */}
             <UserAuthWidget />

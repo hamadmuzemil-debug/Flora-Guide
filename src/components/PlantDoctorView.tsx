@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Stethoscope,
   Link2,
+  Camera,
+  Upload,
   X,
   AlertCircle,
   Activity,
@@ -14,8 +16,9 @@ import {
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { LeafDiagnosis } from "../types";
-import { urlToBase64 } from "../utils/imageHelper";
+import { compressImageFile } from "../utils/plantFun";
 import { useLanguage } from "../context/LanguageContext";
+import { useSubscription } from "../context/SubscriptionContext";
 import { SAMPLE_PLANTS, SamplePlantItem } from "../data/samplePlants";
 
 export const SAMPLE_DOCTOR_IMAGE_LINKS = [
@@ -57,6 +60,8 @@ export const PlantDoctorView: React.FC<PlantDoctorViewProps> = ({
   onClose,
 }) => {
   const { t, language } = useLanguage();
+  const { isPremium, remaining, limits, getAuthHeaders, openUpgradeModal, refreshStatus } =
+    useSubscription();
   const [imageUrl, setImageUrl] = useState<string>(initialImage || "");
   const [inputUrl, setInputUrl] = useState<string>(initialImage || "");
   const [symptoms, setSymptoms] = useState("");
@@ -65,6 +70,30 @@ export const PlantDoctorView: React.FC<PlantDoctorViewProps> = ({
   const [imageLoadError, setImageLoadError] = useState(false);
   const [diagnosis, setDiagnosis] = useState<LeafDiagnosis | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setIsProcessingPhoto(true);
+    setError(null);
+    setDiagnosis(null);
+    setImageLoadError(false);
+
+    try {
+      const { dataUrl } = await compressImageFile(file, 960, 0.78);
+      setImageUrl(dataUrl);
+      setInputUrl("");
+    } catch (err: any) {
+      setError(err?.message || "Could not read photo. Please try a JPEG, PNG, or WebP image.");
+    } finally {
+      setIsProcessingPhoto(false);
+    }
+  };
 
   useEffect(() => {
     if (initialImage) {
@@ -129,10 +158,11 @@ export const PlantDoctorView: React.FC<PlantDoctorViewProps> = ({
     setError(null);
 
     try {
+      const authHeaders = await getAuthHeaders();
       // Send image URL directly to the backend proxy / diagnosis handler to avoid browser CORS fetch errors
       const res = await fetch("/api/diagnose-leaf", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
           imageUrl: activeUrl,
           imageBase64: activeUrl,
@@ -142,6 +172,10 @@ export const PlantDoctorView: React.FC<PlantDoctorViewProps> = ({
       });
 
       const data = await res.json();
+      if (res.status === 402 || data?.code === "FREE_LIMIT_REACHED") {
+        openUpgradeModal("doctor");
+        throw new Error(data.error || "Daily free Plant Doctor limit reached.");
+      }
       if (!res.ok) {
         throw new Error(data.error || "Failed to analyze leaf pathology.");
       }
@@ -172,6 +206,7 @@ export const PlantDoctorView: React.FC<PlantDoctorViewProps> = ({
       );
     } finally {
       setIsLoading(false);
+      refreshStatus();
     }
   };
 
@@ -201,7 +236,7 @@ export const PlantDoctorView: React.FC<PlantDoctorViewProps> = ({
               {t("doctor.title", "Plant Doctor & Health Clinic")}
             </h1>
             <p className="text-xs sm:text-sm text-stone-500 font-sans mt-0.5">
-              Examine foliage, diagnose pathogens, nutrient deficiencies & recovery remedies using image links or sample specimens.
+              Snap a sick leaf photo, upload from your device, or paste an image link to diagnose issues and get recovery steps.
             </p>
           </div>
         </div>
@@ -219,12 +254,55 @@ export const PlantDoctorView: React.FC<PlantDoctorViewProps> = ({
 
       {/* Main Diagnostic Input Card */}
       <div className="bg-white rounded-3xl border border-stone-200 p-6 sm:p-8 shadow-xs space-y-6">
+        {/* Direct Camera & Photo Upload */}
+        <div className="space-y-3">
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={handleFileSelected}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            className="hidden"
+            onChange={handleFileSelected}
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              id="doctor-take-photo-btn"
+              type="button"
+              disabled={isLoading || isProcessingPhoto}
+              onClick={() => cameraInputRef.current?.click()}
+              className="py-3.5 px-5 rounded-2xl bg-rose-700 hover:bg-rose-800 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+            >
+              <Camera className="w-4 h-4" />
+              <span>{isProcessingPhoto ? "Processing photo…" : "Snap Leaf Photo"}</span>
+            </button>
+
+            <button
+              id="doctor-upload-photo-btn"
+              type="button"
+              disabled={isLoading || isProcessingPhoto}
+              onClick={() => fileInputRef.current?.click()}
+              className="py-3.5 px-5 rounded-2xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 hover:bg-stone-50 dark:hover:bg-stone-700 disabled:opacity-60 text-stone-800 dark:text-stone-100 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <Upload className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+              <span>Upload from Device</span>
+            </button>
+          </div>
+        </div>
+
         {/* Link Input Bar */}
         <div className="space-y-2">
           <label className="block text-xs font-bold text-stone-700 flex items-center justify-between font-sans">
             <span className="flex items-center gap-1.5">
               <Link2 className="w-4 h-4 text-rose-600" />
-              <span>Plant Specimen Image Link (URL Only)</span>
+              <span>Or Paste an Image Link (URL)</span>
             </span>
             <span className="text-3xs text-stone-400 font-normal">Direct public image link (JPG, PNG, WEBP)</span>
           </label>
@@ -348,13 +426,13 @@ export const PlantDoctorView: React.FC<PlantDoctorViewProps> = ({
           ) : (
             <div className="space-y-3 max-w-md py-4">
               <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto shadow-inner">
-                <Link2 className="w-7 h-7" />
+                <Camera className="w-7 h-7" />
               </div>
               <p className="text-base font-serif font-bold text-stone-900">
-                Accepts Image Links (URL) Only
+                Snap, Upload, or Paste a Leaf Link
               </p>
               <p className="text-xs text-stone-500 font-sans leading-relaxed">
-                Paste any plant leaf link in the box above, or choose any of the <strong>sample images from Identify Plants</strong> below to test instant clinical diagnosis!
+                Take a close-up photo of the affected leaf, upload an image from your device, paste a URL, or pick a sample specimen below.
               </p>
             </div>
           )}
@@ -413,6 +491,22 @@ export const PlantDoctorView: React.FC<PlantDoctorViewProps> = ({
             </>
           )}
         </button>
+
+        {!isPremium && (
+          <div className="flex items-center justify-center gap-2 text-xs text-stone-500 dark:text-stone-400 tabular-nums">
+            <span>
+              {remaining.doctor} of {limits.doctor} free diagnoses remaining today
+            </span>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => openUpgradeModal("doctor")}
+              className="text-emerald-700 dark:text-emerald-400 font-semibold hover:underline cursor-pointer whitespace-nowrap"
+            >
+              See plans
+            </button>
+          </div>
+        )}
       </div>
 
       {/* SAMPLE SPECIMEN IMAGE LINKS FROM IDENTIFY PLANTS (Prominent Visual Grid) */}
@@ -560,15 +654,97 @@ export const PlantDoctorView: React.FC<PlantDoctorViewProps> = ({
           </div>
 
           <div className="space-y-5 text-xs sm:text-sm">
-            {/* Primary Cause */}
-            <div className="bg-stone-50 rounded-2xl p-5 border border-stone-200/80 space-y-1">
-              <span className="font-bold text-stone-900 block text-xs tracking-wider uppercase text-rose-800">
-                {t("doctor.primaryCause", "Primary Root Cause & Diagnosis:")}
-              </span>
+            {/* Confidence Indicator & Most Likely Possibility */}
+            <div className="bg-stone-50 rounded-2xl p-5 border border-stone-200/80 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-rose-800 block text-xs tracking-wider uppercase">
+                  {t("doctor.primaryCause", "Most Likely Explanation (Not a Guaranteed Diagnosis):")}
+                </span>
+                {diagnosis.confidence && (
+                  <span
+                    className={`text-3xs font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-full border ${
+                      diagnosis.confidence === "low"
+                        ? "bg-amber-100 text-amber-900 border-amber-300"
+                        : diagnosis.confidence === "high"
+                        ? "bg-emerald-100 text-emerald-900 border-emerald-300"
+                        : "bg-stone-200 text-stone-800 border-stone-300"
+                    }`}
+                  >
+                    Confidence: {diagnosis.confidence}
+                  </span>
+                )}
+              </div>
               <p className="text-stone-800 font-sans leading-relaxed text-sm sm:text-base font-semibold">
                 {diagnosis.primaryCause}
               </p>
             </div>
+
+            {/* Ranked Possible Causes */}
+            {diagnosis.possibleCauses && diagnosis.possibleCauses.length > 0 && (
+              <div className="space-y-2">
+                <span className="font-bold text-stone-800 block text-xs uppercase tracking-wider">
+                  Possible Causes to Consider
+                </span>
+                <ul className="space-y-1.5 list-disc pl-5 text-stone-700 font-sans">
+                  {diagnosis.possibleCauses.map((cause, i) => (
+                    <li key={i} className="leading-relaxed">
+                      {cause}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Supporting Visual Evidence */}
+            {diagnosis.supportingEvidence && diagnosis.supportingEvidence.length > 0 && (
+              <div className="bg-emerald-50/50 rounded-2xl p-4 border border-emerald-200/80 space-y-2">
+                <span className="font-bold text-emerald-900 block text-xs uppercase tracking-wider">
+                  Visual Evidence Observed in Photo
+                </span>
+                <ul className="space-y-1 list-disc pl-5 text-emerald-950 font-sans">
+                  {diagnosis.supportingEvidence.map((item, i) => (
+                    <li key={i} className="leading-relaxed">
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Follow-Up Questions when evidence is weak or uncertain */}
+            {(diagnosis.needsMoreInfo || (diagnosis.followUpQuestions && diagnosis.followUpQuestions.length > 0)) && (
+              <div className="bg-amber-50 rounded-2xl p-4 border border-amber-300/80 space-y-2">
+                <span className="font-bold text-amber-950 block text-xs uppercase tracking-wider">
+                  Help Narrow This Down (More Info Needed)
+                </span>
+                <p className="text-xs text-amber-900">
+                  Visual symptoms can overlap across watering, light, pest, and disease issues. For a stronger assessment, consider sharing:
+                </p>
+                <ul className="space-y-1 list-disc pl-5 text-amber-950 font-sans">
+                  {(diagnosis.followUpQuestions && diagnosis.followUpQuestions.length > 0
+                    ? diagnosis.followUpQuestions
+                    : [
+                        "A brighter close-up of both the top and underside of the affected leaf",
+                        "How often you water and whether the pot has drainage",
+                      ]
+                  ).map((q, i) => (
+                    <li key={i} className="leading-relaxed">
+                      {q}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Pet, Child & Edibility Safety Caution */}
+            {diagnosis.safetyNote && (
+              <div className="bg-rose-50/70 rounded-2xl p-4 border border-rose-200 text-rose-950 space-y-1">
+                <span className="font-bold text-rose-900 block text-xs uppercase tracking-wider">
+                  Pet, Child &amp; Safety Caution
+                </span>
+                <p className="text-xs leading-relaxed font-sans">{diagnosis.safetyNote}</p>
+              </div>
+            )}
 
             {/* Affected Parts */}
             {diagnosis.affectedParts && diagnosis.affectedParts.length > 0 && (

@@ -12,6 +12,15 @@ export const STARTER_SAVED_PLANTS: SavedPlant[] = [
     lastFertilizedDate: new Date(Date.now() - 35 * 86400000).toISOString(),
     fertilizingIntervalDays: 30,
     location: "Living Room Window",
+    room: "Living Room",
+    wateringStreak: 2,
+    bestWateringStreak: 4,
+    personality: {
+      title: "The Humidity Diva",
+      archetype: "Spa Connoisseur",
+      tagline: "Will dramatically curl a leaf if the air gets dry—filtered water only, darling.",
+      vibe: "Lush · Sensitive · Iconic",
+    },
     healthScore: 25,
     notes: "Suffering from slight humidity drop and crisp brown leaf tips.",
     plantData: {
@@ -125,6 +134,15 @@ export const STARTER_SAVED_PLANTS: SavedPlant[] = [
     lastFertilizedDate: new Date(Date.now() - 12 * 86400000).toISOString(),
     fertilizingIntervalDays: 14,
     location: "Bright Sunroom Corner",
+    room: "Balcony / Patio",
+    wateringStreak: 5,
+    bestWateringStreak: 5,
+    personality: {
+      title: "The Canopy Showstopper",
+      archetype: "Living Sculpture",
+      tagline: "Grows bold architectural leaves that steal every photo in the room.",
+      vibe: "Bold · Statement · Vigorous",
+    },
     healthScore: 90,
     notes: "Loves morning sun. Growing new glossy top leaves fast!",
     plantData: {
@@ -239,6 +257,15 @@ export const STARTER_SAVED_PLANTS: SavedPlant[] = [
     lastFertilizedDate: new Date(Date.now() - 5 * 86400000).toISOString(),
     fertilizingIntervalDays: 30,
     location: "Studio Living Area",
+    room: "Bedroom",
+    wateringStreak: 3,
+    bestWateringStreak: 6,
+    personality: {
+      title: "The Easygoing Climber",
+      archetype: "Shelf Explorer",
+      tagline: "Quietly reaches for every sunlit inch and looks great trailing off a bookcase.",
+      vibe: "Trailing · Adventurous · Relaxed",
+    },
     healthScore: 95,
     notes: "Fenestrations appearing on all recent leaves! Supported by moss pole.",
     plantData: {

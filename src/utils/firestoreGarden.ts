@@ -9,6 +9,80 @@ import {
 import { db, handleFirestoreError, OperationType } from "../firebase";
 import { SavedPlant } from "../types";
 
+function buildFirestorePlantPayload(userId: string, plant: SavedPlant) {
+  const safeImageUrl =
+    typeof plant.imageUrl === "string" && plant.imageUrl.length <= 480_000
+      ? plant.imageUrl
+      : "";
+  return {
+    id: plant.id,
+    userId,
+    nickname: plant.nickname,
+    imageUrl: safeImageUrl,
+    dateAdded: plant.dateAdded,
+    lastWateredDate: plant.lastWateredDate,
+    wateringIntervalDays: plant.wateringIntervalDays,
+    ...(plant.lastFertilizedDate && { lastFertilizedDate: plant.lastFertilizedDate }),
+    ...(typeof plant.fertilizingIntervalDays === "number" && {
+      fertilizingIntervalDays: plant.fertilizingIntervalDays,
+    }),
+    location: plant.location || "Indoor",
+    ...(plant.room && { room: plant.room }),
+    ...(plant.personality && {
+      personality: {
+        title: String(plant.personality.title || "").slice(0, 120),
+        archetype: String(plant.personality.archetype || "").slice(0, 120),
+        tagline: String(plant.personality.tagline || "").slice(0, 280),
+        vibe: String(plant.personality.vibe || "").slice(0, 120),
+      },
+    }),
+    ...(typeof plant.wateringStreak === "number" && {
+      wateringStreak: Math.max(0, Math.round(plant.wateringStreak)),
+    }),
+    ...(typeof plant.bestWateringStreak === "number" && {
+      bestWateringStreak: Math.max(0, Math.round(plant.bestWateringStreak)),
+    }),
+    ...(plant.lastOnTimeWateredDate && {
+      lastOnTimeWateredDate: plant.lastOnTimeWateredDate,
+    }),
+    ...(Array.isArray(plant.wateringHistory) && {
+      wateringHistory: plant.wateringHistory.slice(-30),
+    }),
+    ...(plant.notes && { notes: plant.notes }),
+    ...(typeof plant.healthScore === "number" && { healthScore: Math.round(plant.healthScore) }),
+    plantData: plant.plantData,
+    growthLogs: plant.growthLogs || [],
+  };
+}
+
+function mapDocToSavedPlant(data: Record<string, any>): SavedPlant {
+  return {
+    id: data.id,
+    nickname: data.nickname,
+    plantData: data.plantData,
+    imageUrl: data.imageUrl,
+    dateAdded: data.dateAdded || new Date().toISOString(),
+    lastWateredDate: data.lastWateredDate || new Date().toISOString(),
+    wateringIntervalDays: data.wateringIntervalDays || 7,
+    ...(data.lastFertilizedDate && { lastFertilizedDate: data.lastFertilizedDate }),
+    ...(typeof data.fertilizingIntervalDays === "number" && {
+      fertilizingIntervalDays: data.fertilizingIntervalDays,
+    }),
+    location: data.location || "Indoor",
+    ...(data.room && { room: data.room }),
+    ...(data.personality && { personality: data.personality }),
+    ...(typeof data.wateringStreak === "number" && { wateringStreak: data.wateringStreak }),
+    ...(typeof data.bestWateringStreak === "number" && {
+      bestWateringStreak: data.bestWateringStreak,
+    }),
+    ...(data.lastOnTimeWateredDate && { lastOnTimeWateredDate: data.lastOnTimeWateredDate }),
+    ...(Array.isArray(data.wateringHistory) && { wateringHistory: data.wateringHistory }),
+    ...(data.notes && { notes: data.notes }),
+    healthScore: data.healthScore,
+    growthLogs: data.growthLogs || [],
+  };
+}
+
 // Subscribe in real-time to user's saved plants in Firestore
 export function subscribeToPlants(
   userId: string,
@@ -23,22 +97,7 @@ export function subscribeToPlants(
     (snapshot) => {
       const plants: SavedPlant[] = [];
       snapshot.forEach((docSnap) => {
-        const data = docSnap.data();
-        plants.push({
-          id: data.id,
-          nickname: data.nickname,
-          plantData: data.plantData,
-          imageUrl: data.imageUrl,
-          dateAdded: data.dateAdded,
-          lastWateredDate: data.lastWateredDate,
-          wateringIntervalDays: data.wateringIntervalDays,
-          lastFertilizedDate: data.lastFertilizedDate,
-          fertilizingIntervalDays: data.fertilizingIntervalDays,
-          location: data.location || "Indoor",
-          notes: data.notes,
-          healthScore: data.healthScore,
-          growthLogs: data.growthLogs || [],
-        });
+        plants.push(mapDocToSavedPlant(docSnap.data()));
       });
       // Sort newest first
       plants.sort((a, b) => new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime());
@@ -66,18 +125,10 @@ export function subscribeToRecycledPlants(
     (snapshot) => {
       const plants: SavedPlant[] = [];
       snapshot.forEach((docSnap) => {
-        const data = docSnap.data();
+        const mapped = mapDocToSavedPlant(docSnap.data());
         plants.push({
-          id: data.id,
-          nickname: data.nickname,
-          plantData: data.plantData,
-          imageUrl: data.imageUrl,
-          dateAdded: data.dateAdded || new Date().toISOString(),
-          lastWateredDate: data.lastWateredDate || new Date().toISOString(),
-          wateringIntervalDays: data.wateringIntervalDays || 7,
-          location: data.location || "Indoor",
-          healthScore: data.healthScore || 90,
-          growthLogs: data.growthLogs || [],
+          ...mapped,
+          healthScore: typeof mapped.healthScore === "number" ? mapped.healthScore : 90,
         });
       });
       onUpdate(plants);
@@ -96,26 +147,7 @@ export async function savePlantToFirestore(userId: string, plant: SavedPlant): P
   const plantDocRef = doc(db, "users", userId, "plants", plant.id);
 
   try {
-    const payload = {
-      id: plant.id,
-      userId,
-      nickname: plant.nickname,
-      imageUrl: plant.imageUrl,
-      dateAdded: plant.dateAdded,
-      lastWateredDate: plant.lastWateredDate,
-      wateringIntervalDays: plant.wateringIntervalDays,
-      ...(plant.lastFertilizedDate && { lastFertilizedDate: plant.lastFertilizedDate }),
-      ...(typeof plant.fertilizingIntervalDays === "number" && {
-        fertilizingIntervalDays: plant.fertilizingIntervalDays,
-      }),
-      location: plant.location || "Indoor",
-      ...(plant.notes && { notes: plant.notes }),
-      ...(typeof plant.healthScore === "number" && { healthScore: plant.healthScore }),
-      plantData: plant.plantData,
-      growthLogs: plant.growthLogs || [],
-    };
-
-    await setDoc(plantDocRef, payload);
+    await setDoc(plantDocRef, buildFirestorePlantPayload(userId, plant));
   } catch (error) {
     console.error("Error saving plant to Firestore:", error);
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -138,16 +170,7 @@ export async function deletePlantToRecycleBinInFirestore(
 
   batch.delete(plantDocRef);
   batch.set(recycledDocRef, {
-    id: plant.id,
-    userId,
-    nickname: plant.nickname,
-    imageUrl: plant.imageUrl,
-    plantData: plant.plantData,
-    dateAdded: plant.dateAdded,
-    lastWateredDate: plant.lastWateredDate,
-    wateringIntervalDays: plant.wateringIntervalDays,
-    location: plant.location || "Indoor",
-    healthScore: plant.healthScore || 90,
+    ...buildFirestorePlantPayload(userId, plant),
     deletedAt: new Date().toISOString(),
   });
 
@@ -169,19 +192,7 @@ export async function restorePlantFromRecycleBinInFirestore(
   const plantDocRef = doc(db, "users", userId, "plants", plant.id);
 
   batch.delete(recycledDocRef);
-  batch.set(plantDocRef, {
-    id: plant.id,
-    userId,
-    nickname: plant.nickname,
-    imageUrl: plant.imageUrl,
-    plantData: plant.plantData,
-    dateAdded: plant.dateAdded,
-    lastWateredDate: plant.lastWateredDate,
-    wateringIntervalDays: plant.wateringIntervalDays,
-    location: plant.location || "Indoor",
-    healthScore: plant.healthScore || 90,
-    growthLogs: plant.growthLogs || [],
-  });
+  batch.set(plantDocRef, buildFirestorePlantPayload(userId, plant));
 
   try {
     await batch.commit();
@@ -236,24 +247,7 @@ export async function batchMigrateLocalPlantsToFirestore(
 
   localPlants.forEach((plant) => {
     const plantDocRef = doc(db, "users", userId, "plants", plant.id);
-    batch.set(plantDocRef, {
-      id: plant.id,
-      userId,
-      nickname: plant.nickname,
-      imageUrl: plant.imageUrl,
-      dateAdded: plant.dateAdded,
-      lastWateredDate: plant.lastWateredDate,
-      wateringIntervalDays: plant.wateringIntervalDays,
-      ...(plant.lastFertilizedDate && { lastFertilizedDate: plant.lastFertilizedDate }),
-      ...(typeof plant.fertilizingIntervalDays === "number" && {
-        fertilizingIntervalDays: plant.fertilizingIntervalDays,
-      }),
-      location: plant.location || "Indoor",
-      ...(plant.notes && { notes: plant.notes }),
-      ...(typeof plant.healthScore === "number" && { healthScore: plant.healthScore }),
-      plantData: plant.plantData,
-      growthLogs: plant.growthLogs || [],
-    });
+    batch.set(plantDocRef, buildFirestorePlantPayload(userId, plant));
   });
 
   try {

@@ -32,21 +32,34 @@ import {
   AlertCircle,
   Volume2,
   VolumeX,
+  Shuffle,
+  Sparkles,
+  Image as ImageIcon,
 } from "lucide-react";
-import { PlantData, WeatherData } from "../types";
+import { PlantData, PlantPersonality, WeatherData } from "../types";
 import { generatePlantCarePdf } from "../utils/pdfGenerator";
 import { useLanguage } from "../context/LanguageContext";
 import { fetchLiveWeather, parsePlantTemperatureRange } from "../utils/weatherHelper";
 import { speakBotanicalText, stopSpeaking, isVoiceEnabled, setVoiceEnabled, VoiceGender } from "../utils/speechVoice";
+import {
+  generatePlantName,
+  generatePlantPersonality,
+  PLANT_ROOMS,
+} from "../utils/plantFun";
 
 interface PlantCareViewProps {
   plant: PlantData;
   imageUrl: string;
-  onSaveToGarden: (nickname: string, wateringInterval: number) => void;
+  onSaveToGarden: (
+    nickname: string,
+    wateringInterval: number,
+    extras?: { room: string; personality: PlantPersonality }
+  ) => void;
   isSaved: boolean;
   onOpenChatWithPlant: () => void;
   onOpenDoctorWithPlant: () => void;
   onOpenCalculator: () => void;
+  onOpenReportCard?: (personality: PlantPersonality, nickname: string, room: string) => void;
 }
 
 export const PlantCareView: React.FC<PlantCareViewProps> = ({
@@ -57,16 +70,42 @@ export const PlantCareView: React.FC<PlantCareViewProps> = ({
   onOpenChatWithPlant,
   onOpenDoctorWithPlant,
   onOpenCalculator,
+  onOpenReportCard,
 }) => {
   const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<"care" | "problems" | "propagation" | "checklist">("care");
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [nickname, setNickname] = useState(plant.commonName || "My Green Friend");
   const [intervalDays, setIntervalDays] = useState<number>(7);
+  const [selectedRoom, setSelectedRoom] = useState<string>("Living Room");
+  const [nameSeed, setNameSeed] = useState<number>(0);
+  const [personalitySeed, setPersonalitySeed] = useState<number>(0);
+  const [personality, setPersonality] = useState<PlantPersonality>(() =>
+    generatePlantPersonality(plant, 0)
+  );
   const [checkedTasks, setCheckedTasks] = useState<Record<number, boolean>>({});
   const [expandedProblem, setExpandedProblem] = useState<number | null>(0);
   const [copiedSuccess, setCopiedSuccess] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+
+  useEffect(() => {
+    setNickname(plant.commonName || "My Green Friend");
+    setPersonality(generatePlantPersonality(plant, 0));
+    setNameSeed(0);
+    setPersonalitySeed(0);
+  }, [plant.commonName, plant.scientificName]);
+
+  const handleShuffleName = () => {
+    const next = nameSeed + 1;
+    setNameSeed(next);
+    setNickname(generatePlantName(plant, next));
+  };
+
+  const handleShufflePersonality = () => {
+    const next = personalitySeed + 1;
+    setPersonalitySeed(next);
+    setPersonality(generatePlantPersonality(plant, next));
+  };
   const [voiceEnabled, setVoiceEnabledState] = useState<boolean>(() => isVoiceEnabled());
   const [isSpeakingCare, setIsSpeakingCare] = useState(false);
   const [speechGender, setSpeechGender] = useState<VoiceGender>(() => {
@@ -255,7 +294,10 @@ Trivia: ${plant.botanicalTrivia || "Enjoy growing this beautiful species!"}`;
   };
 
   const handleSaveConfirm = () => {
-    onSaveToGarden(nickname, intervalDays);
+    onSaveToGarden(nickname, intervalDays, {
+      room: selectedRoom,
+      personality,
+    });
     setShowSaveModal(false);
   };
 
@@ -401,6 +443,26 @@ Trivia: ${plant.botanicalTrivia || "Enjoy growing this beautiful species!"}`;
                     {plant.toxicity.details}
                   </p>
                 )}
+                {(plant.safetyNote || plant.edibilityWarning || plant.confidenceScore < 85) && (
+                  <div
+                    className={`mt-2 p-2.5 rounded-xl border text-3xs leading-relaxed space-y-1 ${
+                      plant.confidenceScore < 85
+                        ? "bg-amber-50 border-amber-300 text-amber-950"
+                        : "bg-stone-50 border-stone-200 text-stone-700"
+                    }`}
+                  >
+                    <p>
+                      <strong>Pets &amp; Children:</strong>{" "}
+                      {plant.safetyNote ||
+                        "Confirm exact species identity with a vet, pediatrician, or poison-control resource before allowing pets or young children near this plant."}
+                    </p>
+                    <p>
+                      <strong>Edibility:</strong>{" "}
+                      {plant.edibilityWarning ||
+                        "Never consume any plant based on photo identification alone."}
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -475,6 +537,19 @@ Trivia: ${plant.botanicalTrivia || "Enjoy growing this beautiful species!"}`;
                   </>
                 )}
               </button>
+
+              {onOpenReportCard && (
+                <button
+                  type="button"
+                  id="open-report-card-btn"
+                  onClick={() => onOpenReportCard(personality, nickname, selectedRoom)}
+                  className="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+                  title="Create a shareable image card for Instagram or TikTok"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-amber-700" />
+                  <span>Report Card</span>
+                </button>
+              )}
 
               {/* Spoken Botanist Voice Button (Female & Male Voice) */}
               <div className="flex items-center gap-1 bg-teal-50/70 border border-teal-200/80 rounded-xl p-0.5">
@@ -1158,34 +1233,88 @@ Trivia: ${plant.botanicalTrivia || "Enjoy growing this beautiful species!"}`;
               <h3 className="font-serif font-bold text-stone-900 text-base">Add to My Green Journal</h3>
             </div>
 
-            <div className="space-y-3 text-xs">
+            <div className="space-y-3.5 text-xs">
               <div className="space-y-1">
-                <label className="font-semibold text-stone-700">Plant Nickname</label>
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-stone-700 dark:text-stone-300">
+                    Plant Nickname
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleShuffleName}
+                    className="text-2xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <Shuffle className="w-3 h-3" />
+                    <span>Suggest Name</span>
+                  </button>
+                </div>
                 <input
                   type="text"
                   value={nickname}
                   onChange={(e) => setNickname(e.target.value)}
-                  placeholder="e.g. Living Room Monstera"
-                  className="w-full px-3 py-2 rounded-lg border border-stone-300 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  placeholder="e.g. Milo, Fernie, Duchess Dew"
+                  className="w-full px-3 py-2 rounded-lg border border-stone-300 dark:border-stone-700 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="font-semibold text-stone-700">
-                  Watering Reminder Frequency (Days)
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="60"
-                  value={intervalDays}
-                  onChange={(e) => setIntervalDays(Number(e.target.value) || 7)}
-                  className="w-full px-3 py-2 rounded-lg border border-stone-300 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                />
-                <p className="text-3xs text-stone-500">
-                  Recommended for this species: {plant.careInstructions?.watering?.frequency}
+              {/* Plant Personality Generator Preview */}
+              <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/70 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-3xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                    {personality.archetype}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleShufflePersonality}
+                    className="text-2xs font-semibold text-emerald-800 dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>Re-roll Vibe</span>
+                  </button>
+                </div>
+                <p className="font-serif font-bold text-stone-900 dark:text-white text-sm">
+                  “{personality.title}”
+                </p>
+                <p className="text-2xs text-stone-600 dark:text-stone-300 leading-relaxed">
+                  {personality.tagline}
                 </p>
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="font-semibold text-stone-700 dark:text-stone-300">
+                    Home Room
+                  </label>
+                  <select
+                    value={selectedRoom}
+                    onChange={(e) => setSelectedRoom(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  >
+                    {PLANT_ROOMS.map((room) => (
+                      <option key={room} value={room}>
+                        {room}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-semibold text-stone-700 dark:text-stone-300">
+                    Water Every (Days)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="60"
+                    value={intervalDays}
+                    onChange={(e) => setIntervalDays(Number(e.target.value) || 7)}
+                    className="w-full px-3 py-2 rounded-lg border border-stone-300 dark:border-stone-700 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+              <p className="text-3xs text-stone-500 dark:text-stone-400">
+                Recommended for this species: {plant.careInstructions?.watering?.frequency}
+              </p>
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-stone-100">

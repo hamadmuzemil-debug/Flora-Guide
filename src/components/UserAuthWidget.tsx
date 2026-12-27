@@ -1,9 +1,11 @@
 import React, { useState } from "react";
 import { LogIn, LogOut, Cloud, CloudCheck, Loader2, User as UserIcon } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useSubscription } from "../context/SubscriptionContext";
 
 export const UserAuthWidget: React.FC = () => {
-  const { user, userProfile, loading, isSigningIn, signInWithGoogle, logout, authError } = useAuth();
+  const { user, loading, isSigningIn, signInWithGoogle, logout, authError } = useAuth();
+  const { isPremium, planName, remaining, limits, openUpgradeModal } = useSubscription();
   const [showDropdown, setShowDropdown] = useState(false);
 
   if (loading) {
@@ -112,22 +114,43 @@ export const UserAuthWidget: React.FC = () => {
             </div>
           </div>
 
-          <div className="py-2.5 space-y-1.5 text-xs">
+          <div className="py-2.5 space-y-2 text-xs">
             <div className="flex items-center justify-between text-stone-600 dark:text-stone-300">
               <span className="flex items-center gap-1.5">
                 <Cloud className="w-3.5 h-3.5 text-emerald-500" />
                 Firestore Storage
               </span>
-              <span className="text-emerald-600 dark:text-emerald-400 font-bold text-[11px] bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full">
+              <span className="text-emerald-600 dark:text-emerald-400 font-bold text-[11px]">
                 Active
               </span>
             </div>
             <div className="flex items-center justify-between text-stone-600 dark:text-stone-300">
-              <span>Scan Credits</span>
-              <span className="font-bold text-amber-600 dark:text-amber-400">
-                {userProfile?.scanCredits ?? 5} Scans
+              <span>Membership</span>
+              <span
+                className={`font-bold text-[11px] ${
+                  isPremium
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-amber-600 dark:text-amber-400"
+                }`}
+              >
+                {isPremium ? planName : "Free Tier"}
               </span>
             </div>
+            {!isPremium && (
+              <div className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums pt-0.5">
+                Today: {remaining.identify}/{limits.identify} scans · {remaining.doctor}/{limits.doctor} doctor · {remaining.chat}/{limits.chat} chat
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowDropdown(false);
+                openUpgradeModal();
+              }}
+              className="w-full py-1.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {isPremium ? "Manage Membership" : "Upgrade / Verify Whop"}
+            </button>
           </div>
 
           <div className="pt-2 border-t border-stone-100 dark:border-stone-800">

@@ -11,6 +11,8 @@ import {
   Camera,
   TrendingUp,
   CheckCircle2,
+  Flame,
+  ShieldCheck,
 } from "lucide-react";
 import { SavedPlant } from "../types";
 import { useLanguage } from "../context/LanguageContext";
@@ -18,6 +20,7 @@ import { PlantHealthBar } from "./PlantHealthBar";
 import { DashboardWeatherWidget } from "./DashboardWeatherWidget";
 import { STARTER_SAVED_PLANTS } from "../data/starterPlants";
 import { getWateringStatus, getFertilizingStatus } from "../utils/imageHelper";
+import { getGardenStreakSummary, getPetSafetyInfo, resolvePlantRoom } from "../utils/plantFun";
 import botanicalLogoImg from "../assets/images/botanical_logo_1787673159081.jpg";
 
 interface DashboardViewProps {
@@ -106,6 +109,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   });
 
   const totalOverdueCount = overdueTasks.length;
+  const streakSummary = getGardenStreakSummary(activePlantsList);
+  const petSafeCount = activePlantsList.filter(
+    (p) => getPetSafetyInfo(p.plantData?.toxicity).isPetSafe
+  ).length;
 
   return (
     <div className="space-y-6 pb-28 sm:pb-12 max-w-xl md:max-w-4xl lg:max-w-6xl mx-auto px-3.5 sm:px-6">
@@ -357,6 +364,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
+        {/* Subtle Streak & Pet-Safety Summary */}
+        {activePlantsList.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600 dark:text-stone-400 tabular-nums border-t border-stone-100 dark:border-stone-800 pt-3">
+            <span className="inline-flex items-center gap-1.5">
+              <Flame className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+              <span>
+                <strong className="text-stone-900 dark:text-white">{streakSummary.bestStreak}</strong>{" "}
+                best watering streak
+              </span>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>
+                <strong className="text-stone-900 dark:text-white">{petSafeCount}</strong>/
+                {activePlantsList.length} pet-safe
+              </span>
+            </span>
+          </div>
+        )}
+
         {/* Clickable Plants List or Empty State */}
         {activePlantsList.length === 0 ? (
           <div className="p-6 sm:p-8 text-center bg-[#fbf9f5] dark:bg-stone-900/60 rounded-3xl border border-stone-200/80 dark:border-stone-800 space-y-4 shadow-2xs">
@@ -418,7 +446,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           {plant.nickname}
                         </h4>
                         <p className="text-xs text-stone-500 dark:text-stone-400 italic truncate">
-                          {plant.plantData.commonName}
+                          {plant.plantData.commonName} · {resolvePlantRoom(plant)}
                         </p>
                       </div>
                     </div>

@@ -15,24 +15,15 @@ import {
   Droplets,
   Scissors,
   ShieldCheck,
-  MessageSquare,
-  Mic,
-  MicOff,
-  Radio,
-  RefreshCw,
-  PhoneOff,
-  AlertCircle,
-  CornerDownLeft,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { ChatMessage, PlantData } from "../types";
 import { useLanguage } from "../context/LanguageContext";
+import { useSubscription } from "../context/SubscriptionContext";
 import { speakBotanicalText, stopSpeaking, VoiceGender } from "../utils/speechVoice";
-import { LiveVoiceSession, LiveVoiceState, LiveVoicePlantContext } from "../services/liveVoiceService";
 
 interface ChatAssistantProps {
   activePlant: PlantData | null;
-  initialMode?: "text" | "voice";
 }
 
 interface PromptSuggestion {
@@ -43,17 +34,10 @@ interface PromptSuggestion {
 
 export const ChatAssistant: React.FC<ChatAssistantProps> = ({
   activePlant,
-  initialMode = "text",
 }) => {
   const { t, language } = useLanguage();
-
-  const [mode, setMode] = useState<"text" | "voice">(initialMode);
-
-  useEffect(() => {
-    if (initialMode) {
-      setMode(initialMode);
-    }
-  }, [initialMode]);
+  const { isPremium, remaining, limits, getAuthHeaders, openUpgradeModal, refreshStatus } =
+    useSubscription();
 
   // ================= TEXT CONSULTATION STATE =================
   const initialWelcomeText = activePlant
@@ -102,10 +86,8 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({
   };
 
   useEffect(() => {
-    if (mode === "text") {
-      scrollToBottom();
-    }
-  }, [messages, isLoading, mode]);
+    scrollToBottom();
+  }, [messages, isLoading]);
 
   const handleCopy = async (id: string, text: string) => {
     try {
@@ -186,11 +168,22 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({
     }
 
     if (!textToSend.trim() || isLoading) return;
+    if (textToSend.trim().length > 2000) {
+      const lenErr: ChatMessage = {
+        id: `err-${Date.now()}`,
+        role: "model",
+        text: "Please keep your message under 2,000 characters so we can respond quickly and accurately.",
+        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      };
+      setMessages((prev) => [...prev, lenErr]);
+      return;
+    }
 
+    const submittedDraft = textToSend.trim();
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
       role: "user",
-      text: textToSend.trim(),
+      text: submittedDraft,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     };
 
@@ -206,16 +199,17 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({
     }
 
     try {
-      const historyPayload = newHistory.map((m) => ({
+      const historyPayload = newHistory.slice(-10).map((m) => ({
         role: m.role,
         text: m.text,
       }));
+      const authHeaders = await getAuthHeaders();
 
       const res = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
-          message: textToSend.trim(),
+          message: submittedDraft,
           history: historyPayload,
           plantContext: activePlant || null,
           persona: "botanist",
@@ -225,7 +219,14 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({
       });
 
       const data = await res.json();
+      if (res.status === 402 || data?.code === "FREE_LIMIT_REACHED") {
+        openUpgradeModal("chat");
+        throw new Error(data.error || "Daily free botanical chat limit reached.");
+      }
       if (!res.ok) {
+        if (res.status === 503 || data?.retryable) {
+          setInput(submittedDraft);
+        }
         throw new Error(data.error || "Failed to retrieve botanical consultation response.");
       }
 
@@ -246,12 +247,13 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({
       const errorMsg: ChatMessage = {
         id: `err-${Date.now()}`,
         role: "model",
-        text: `⚠️ **Consultation Notice:** ${err.message || "Unable to reach the botanical consultation server. Please check network connectivity."}`,
+        text: `**Consultation Notice:** ${err.message || "Unable to reach the botanical consultation server. Your draft has been kept—please try again."}`,
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       };
       setMessages((prev) => [...prev, errorMsg]);
     } finally {
       setIsLoading(false);
+      refreshStatus();
     }
   };
 
@@ -268,112 +270,9 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({
     ]);
   };
 
-  // ================= FLORA VOICE LIVE STUDIO STATE =================
-  const [voiceState, setVoiceState] = useState<LiveVoiceState>("disconnected");
-  const [volume, setVolume] = useState<number>(0);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
-  const [micNotice, setMicNotice] = useState<string | null>(null);
-  const [isMuted, setIsMuted] = useState(false);
-  const [transcripts, setTranscripts] = useState<Array<{ text: string; time: string }>>([]);
-  const [voiceTextInput, setVoiceTextInput] = useState("");
-  const liveSessionRef = useRef<LiveVoiceSession | null>(null);
-  const transcriptEndRef = useRef<HTMLDivElement>(null);
-
-  // Initialize Live Voice Studio when switching to "voice" mode
-  useEffect(() => {
-    if (mode !== "voice") {
-      if (liveSessionRef.current) {
-        liveSessionRef.current.disconnect();
-        liveSessionRef.current = null;
-      }
-      setVoiceState("disconnected");
-      return;
-    }
-
-    const context: LiveVoicePlantContext = activePlant
-      ? {
-          plantName: activePlant.commonName,
-          scientificName: activePlant.scientificName,
-          voice: speechGender,
-        }
-      : {
-          voice: speechGender,
-        };
-
-    const session = new LiveVoiceSession({
-      onStateChange: (state) => {
-        setVoiceState(state);
-      },
-      onVolume: (vol) => {
-        setVolume(vol);
-      },
-      onTranscript: (text) => {
-        setTranscripts((prev) => [
-          ...prev,
-          {
-            text,
-            time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          },
-        ]);
-      },
-      onError: (err) => {
-        setVoiceError(err);
-      },
-      onMicNotice: (notice) => {
-        setMicNotice(notice);
-        if (notice) {
-          setIsMuted(true);
-        }
-      },
-    });
-
-    liveSessionRef.current = session;
-    session.connect(context);
-
-    return () => {
-      session.disconnect();
-      liveSessionRef.current = null;
-    };
-  }, [mode, activePlant, speechGender]);
-
-  useEffect(() => {
-    transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [transcripts]);
-
-  const handleToggleMute = async () => {
-    if (liveSessionRef.current) {
-      if (isMuted && !liveSessionRef.current.hasMediaStream()) {
-        const granted = await liveSessionRef.current.requestMicrophone();
-        if (granted) {
-          setIsMuted(false);
-          setMicNotice(null);
-        } else {
-          setIsMuted(true);
-        }
-      } else {
-        const muted = liveSessionRef.current.toggleMute();
-        setIsMuted(muted);
-      }
-    }
-  };
-
-  const handleSendVoiceText = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!voiceTextInput.trim() || !liveSessionRef.current) return;
-    liveSessionRef.current.sendTextMessage(voiceTextInput.trim());
-    setTranscripts((prev) => [
-      ...prev,
-      {
-        text: `You: "${voiceTextInput.trim()}"`,
-        time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      },
-    ]);
-    setVoiceTextInput("");
-  };
-
   return (
     <div className="w-full max-w-4xl mx-auto flex flex-col min-h-[calc(100vh-140px)] py-4 sm:py-6 space-y-6">
-      {/* Formal Header & Mode Switcher */}
+      {/* Formal Header */}
       <div className="bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-800 flex items-center justify-center border border-emerald-100 shadow-xs shrink-0">
@@ -395,40 +294,10 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({
             </p>
           </div>
         </div>
-
-        {/* Clean Mode Switcher Tabs */}
-        <div className="flex items-center p-1 bg-stone-100 rounded-2xl border border-stone-200/80 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setMode("text")}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-              mode === "text"
-                ? "bg-white text-stone-900 shadow-xs"
-                : "text-stone-500 hover:text-stone-800"
-            }`}
-          >
-            <MessageSquare className="w-3.5 h-3.5 text-emerald-700" />
-            <span>Text Consultation</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMode("voice")}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-              mode === "voice"
-                ? "bg-emerald-800 text-white shadow-xs"
-                : "text-stone-500 hover:text-stone-800"
-            }`}
-          >
-            <Radio className="w-3.5 h-3.5 text-emerald-300 animate-pulse" />
-            <span>FloraVoice Live</span>
-          </button>
-        </div>
       </div>
 
-      {/* ================= MODE 1: FORMAL CHATBOT PAGE ================= */}
-      {mode === "text" && (
-        <div className="flex-1 flex flex-col bg-white rounded-3xl border border-stone-200 shadow-xs overflow-hidden">
+      {/* ================= FORMAL CHATBOT PAGE ================= */}
+      <div className="flex-1 flex flex-col bg-white rounded-3xl border border-stone-200 shadow-xs overflow-hidden">
           {/* Subtle Action Subheader */}
           <div className="flex items-center justify-between px-6 py-3 border-b border-stone-100 text-xs text-stone-500 bg-stone-50/50">
             <span className="font-sans font-medium text-3xs uppercase tracking-wider text-stone-400">
@@ -698,241 +567,29 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({
               </button>
             </div>
 
-            <p className="text-3xs text-stone-400 text-center mt-2 font-sans">
-              Press Enter to send. Use Shift+Enter for new line. Botanical guidance should be verified for agricultural crops.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* ================= MODE 2: FORMAL FLORA VOICE LIVE STUDIO (PAGE, NOT AN OVERLAY) ================= */}
-      {mode === "voice" && (
-        <div className="flex-1 flex flex-col bg-gradient-to-b from-stone-900 to-stone-950 text-white rounded-3xl border border-stone-800 p-6 sm:p-9 shadow-xl space-y-6">
-          {/* Studio Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-stone-800 gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <Radio className="w-5 h-5 text-emerald-400 animate-pulse" />
-                <h2 className="font-serif font-bold text-lg sm:text-xl text-white">
-                  FloraVoice Live Studio
-                </h2>
-                <span className="text-3xs font-semibold px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800">
-                  Gemini 3.8 Live API
-                </span>
-              </div>
-              <p className="text-xs text-stone-400 mt-0.5">
-                Spoken botanical conversation in real-time. Speak out loud to ask questions or discuss your plants.
-              </p>
-            </div>
-
-            {/* Botanist Persona Selection */}
-            <div className="flex items-center gap-1.5 p-1 bg-stone-900/90 rounded-2xl border border-stone-800 self-start sm:self-auto">
-              <button
-                type="button"
-                onClick={() => {
-                  setSpeechGender("female");
-                  try {
-                    localStorage.setItem("floraguide_voice_preference", "female");
-                  } catch {}
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                  speechGender === "female"
-                    ? "bg-emerald-700 text-white shadow-xs"
-                    : "text-stone-400 hover:text-white"
-                }`}
-              >
-                Eleanor (Female)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSpeechGender("male");
-                  try {
-                    localStorage.setItem("floraguide_voice_preference", "male");
-                  } catch {}
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                  speechGender === "male"
-                    ? "bg-emerald-700 text-white shadow-xs"
-                    : "text-stone-400 hover:text-white"
-                }`}
-              >
-                Julian (Male)
-              </button>
-            </div>
-          </div>
-
-          {/* Central Acoustic Orb & Live State */}
-          <div className="py-8 flex flex-col items-center justify-center space-y-5">
-            <div className="relative flex items-center justify-center">
-              <motion.div
-                animate={{
-                  scale: voiceState === "speaking" ? [1, 1.35, 1] : 1 + volume * 0.45,
-                  opacity: voiceState === "speaking" ? [0.4, 0.8, 0.4] : 0.2 + volume * 0.6,
-                }}
-                transition={{
-                  duration: voiceState === "speaking" ? 1.4 : 0.15,
-                  repeat: voiceState === "speaking" ? Infinity : 0,
-                  ease: "easeInOut",
-                }}
-                className="absolute w-44 h-44 rounded-full bg-emerald-500/20 blur-md pointer-events-none"
-              />
-
-              <div
-                className={`w-28 h-28 rounded-full flex items-center justify-center shadow-2xl transition-all duration-300 relative z-10 ${
-                  voiceState === "speaking"
-                    ? "bg-gradient-to-tr from-emerald-500 via-teal-400 to-emerald-300 shadow-emerald-500/40 ring-4 ring-emerald-400/50"
-                    : voiceState === "listening"
-                    ? isMuted
-                      ? "bg-stone-800 shadow-stone-900/60 ring-2 ring-stone-700"
-                      : "bg-gradient-to-tr from-emerald-700 to-teal-600 shadow-emerald-950/60 ring-4 ring-emerald-500/30"
-                    : "bg-stone-800 ring-2 ring-amber-500/40"
-                }`}
-              >
-                {voiceState === "speaking" ? (
-                  <Volume2 className="w-12 h-12 text-stone-950 animate-bounce" />
-                ) : isMuted ? (
-                  <MicOff className="w-12 h-12 text-stone-500" />
-                ) : voiceState === "connecting" ? (
-                  <RefreshCw className="w-10 h-10 text-amber-400 animate-spin" />
-                ) : (
-                  <Mic
-                    className={`w-12 h-12 text-white transition-transform ${
-                      volume > 0.1 ? "scale-110 text-emerald-200" : ""
-                    }`}
-                  />
-                )}
-              </div>
-            </div>
-
-            <div className="text-center space-y-1">
-              <span
-                className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold ${
-                  voiceState === "speaking"
-                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                    : voiceState === "listening"
-                    ? isMuted
-                      ? "bg-stone-800 text-stone-400 border border-stone-700"
-                      : "bg-teal-500/20 text-teal-300 border border-teal-500/40"
-                    : voiceState === "connecting"
-                    ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-                    : "bg-stone-800 text-stone-400 border border-stone-700"
-                }`}
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    voiceState === "speaking"
-                      ? "bg-emerald-400 animate-ping"
-                      : voiceState === "listening"
-                      ? isMuted
-                        ? "bg-stone-500"
-                        : "bg-teal-400 animate-pulse"
-                      : "bg-amber-400 animate-spin"
-                  }`}
-                />
-                {voiceState === "speaking"
-                  ? "Botanist is answering..."
-                  : voiceState === "listening"
-                  ? isMuted
-                    ? "Microphone Muted"
-                    : "Listening — Speak out loud..."
-                  : voiceState === "connecting"
-                  ? "Connecting to Gemini 3.8 Live API..."
-                  : "Studio Ready"}
+            <div className="flex flex-wrap items-center justify-center gap-2 text-3xs text-stone-400 mt-2 font-sans tabular-nums">
+              <span>
+                Press Enter to send. Use Shift+Enter for new line.
               </span>
-
-              <p className="text-3xs text-stone-400 max-w-sm mx-auto font-sans">
-                Real-time low-latency voice streaming. Ask about yellowing leaves, lighting, or watering needs.
-              </p>
+              {!isPremium && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {remaining.chat} of {limits.chat} free messages left today
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => openUpgradeModal("chat")}
+                    className="text-emerald-700 dark:text-emerald-400 font-semibold hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    Upgrade
+                  </button>
+                </>
+              )}
             </div>
           </div>
-
-          {/* Non-blocking Notice Banner */}
-          {micNotice && (
-            <div className="p-3 rounded-2xl bg-amber-950/60 border border-amber-800 text-amber-200 text-xs flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <MicOff className="w-4 h-4 text-amber-400 shrink-0" />
-                <span className="text-2xs">{micNotice}</span>
-              </div>
-              <button
-                type="button"
-                onClick={handleToggleMute}
-                className="px-3 py-1 bg-amber-800 hover:bg-amber-700 text-white rounded-lg text-3xs font-bold shrink-0 cursor-pointer"
-              >
-                Grant Mic
-              </button>
-            </div>
-          )}
-
-          {voiceError && (
-            <div className="p-3 rounded-2xl bg-rose-950/70 border border-rose-800 text-rose-200 text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-              <span className="text-2xs">{voiceError}</span>
-            </div>
-          )}
-
-          {/* Real-time Conversation Log Stream */}
-          <div className="bg-stone-950/70 rounded-2xl p-4 border border-stone-800/80 space-y-2 max-h-48 overflow-y-auto text-xs">
-            <div className="flex items-center justify-between text-3xs font-mono uppercase text-stone-500 pb-1 border-b border-stone-800">
-              <span>Studio Dialogue Log</span>
-              <span>{transcripts.length} exchanges</span>
-            </div>
-
-            {transcripts.length === 0 ? (
-              <p className="text-2xs text-stone-500 italic py-3 text-center font-sans">
-                Say "Hello Botanist, how is my plant doing?" or enter a question below!
-              </p>
-            ) : (
-              transcripts.map((t, idx) => (
-                <div key={idx} className="flex items-start gap-2 text-2xs py-1">
-                  <span className="text-3xs text-stone-500 font-mono shrink-0">{t.time}</span>
-                  <p className="text-stone-300 font-sans leading-relaxed">{t.text}</p>
-                </div>
-              ))
-            )}
-            <div ref={transcriptEndRef} />
-          </div>
-
-          {/* Voice Studio Controls (Microphone Button & Typed Input Backup) */}
-          <div className="pt-2 border-t border-stone-800 flex flex-col sm:flex-row items-center justify-between gap-3">
-            {/* Mic Toggle Button */}
-            <button
-              type="button"
-              onClick={handleToggleMute}
-              className={`w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                isMuted
-                  ? "bg-rose-600 hover:bg-rose-700 text-white ring-2 ring-rose-500/40"
-                  : "bg-emerald-600 hover:bg-emerald-700 text-white ring-2 ring-emerald-500/40"
-              }`}
-            >
-              {isMuted ? <MicOff className="w-4 h-4 text-white" /> : <Mic className="w-4 h-4 text-white animate-pulse" />}
-              <span>{isMuted ? "Unmute Mic (Currently OFF)" : "Mic is LIVE (Click to Mute)"}</span>
-            </button>
-
-            {/* Quick Typed Backup Input in Studio */}
-            <form
-              onSubmit={handleSendVoiceText}
-              className="w-full sm:flex-1 max-w-md flex items-center gap-2 bg-stone-900 rounded-xl px-3 py-1.5 border border-stone-800"
-            >
-              <input
-                type="text"
-                value={voiceTextInput}
-                onChange={(e) => setVoiceTextInput(e.target.value)}
-                placeholder="Type question to send to spoken session..."
-                className="flex-1 bg-transparent text-xs text-white placeholder:text-stone-500 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={!voiceTextInput.trim()}
-                className="p-1.5 bg-emerald-700 disabled:opacity-40 text-white rounded-lg cursor-pointer transition-colors"
-                title="Send text to spoken session"
-              >
-                <CornerDownLeft className="w-3.5 h-3.5" />
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 };

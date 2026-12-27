@@ -15,20 +15,24 @@ import { MobileBottomNav } from "./components/MobileBottomNav";
 import { SettingsModal } from "./components/SettingsModal";
 import { GrowthTrackerModal } from "./components/GrowthTrackerModal";
 import { RecycleBinModal } from "./components/RecycleBinModal";
-import { LiveBotanistVoiceModal } from "./components/LiveBotanistVoiceModal";
 import { WateringRemindersModal } from "./components/WateringRemindersModal";
 import { RemindersSection } from "./components/RemindersSection";
 import { DataExportModal } from "./components/DataExportModal";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { PWAInstallPrompt } from "./components/PWAInstallPrompt";
 import { getDuePlants, checkAndTriggerDueReminders } from "./services/wateringReminders";
-import { PlantData, SavedPlant, GrowthLogEntry } from "./types";
+import { PlantData, PlantPersonality, SavedPlant, GrowthLogEntry } from "./types";
+import { calculateWateringStreakOnWater, generatePlantPersonality } from "./utils/plantFun";
+import { PlantReportCardModal } from "./components/PlantReportCardModal";
 import { STARTER_SAVED_PLANTS } from "./data/starterPlants";
 import { LanguageProvider, useLanguage } from "./context/LanguageContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { SubscriptionProvider, useSubscription } from "./context/SubscriptionContext";
 import { WeatherProvider } from "./context/WeatherContext";
 import { CloudSyncBanner } from "./components/CloudSyncBanner";
+import { PremiumUpgradeModal } from "./components/PremiumUpgradeModal";
+import { OwnerBetaDashboardModal } from "./components/OwnerBetaDashboardModal";
 import {
   subscribeToPlants,
   subscribeToRecycledPlants,
@@ -40,7 +44,7 @@ import {
   emptyRecycleBinInFirestore,
   batchMigrateLocalPlantsToFirestore,
 } from "./utils/firestoreGarden";
-import { AlertCircle, CheckCircle2, Stethoscope, Sprout, Trash2, Mic } from "lucide-react";
+import { AlertCircle, CheckCircle2, Stethoscope, Sprout, Trash2 } from "lucide-react";
 import botanicalBg from "./assets/images/botanical_bg_texture_1787668946554.jpg";
 import translucentLeafBg from "./assets/images/translucent_leaf_bg_1787669198874.jpg";
 
@@ -50,7 +54,8 @@ const SESSION_INTERACTED_KEY = "floraguide_session_interacted";
 
 function FloraGuideMain() {
   const { t } = useLanguage();
-  const { user, userProfile } = useAuth();
+  const { user } = useAuth();
+  const { getAuthHeaders, openUpgradeModal, refreshStatus } = useSubscription();
   const [showLanding, setShowLanding] = useState<boolean>(true);
 
   const [activeTab, setActiveTab] = useState<NavTabType>("home");
@@ -83,6 +88,8 @@ function FloraGuideMain() {
       return [];
     }
   });
+
+  const [isBetaStatsOpen, setIsBetaStatsOpen] = useState(false);
 
   // Real-time Firestore sync when authenticated
   useEffect(() => {
@@ -123,10 +130,10 @@ function FloraGuideMain() {
   const [isCalculatorModalOpen, setIsCalculatorModalOpen] = useState(false);
   const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
-  const [isGlobalLiveVoiceOpen, setIsGlobalLiveVoiceOpen] = useState(false);
   const [isRemindersModalOpen, setIsRemindersModalOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [growthTrackerPlant, setGrowthTrackerPlant] = useState<SavedPlant | null>(null);
+  const [reportCardPlant, setReportCardPlant] = useState<SavedPlant | null>(null);
 
   // Computed due plants count for watering notification badge
   const dueWateringCount = getDuePlants(savedPlants).length;
@@ -140,17 +147,32 @@ function FloraGuideMain() {
 
   const handleWaterPlantDirect = async (plantId: string) => {
     const todayStr = new Date().toISOString().split("T")[0];
-    const updated = savedPlants.map((p) =>
-      p.id === plantId ? { ...p, lastWateredDate: todayStr } : p
-    );
+    let feedback = "Plant marked as watered today!";
+    const updated = savedPlants.map((p) => {
+      if (p.id !== plantId) return p;
+      const streak = calculateWateringStreakOnWater(p);
+      feedback = streak.wasAlreadyWateredToday
+        ? `Already watered today (${streak.wateringStreak}-water streak).`
+        : streak.wasOnTime
+        ? `Watered on time! ${streak.wateringStreak}-water streak.`
+        : "Watered today — new care streak started!";
+      return {
+        ...p,
+        lastWateredDate: todayStr,
+        wateringStreak: streak.wateringStreak,
+        bestWateringStreak: streak.bestWateringStreak,
+        lastOnTimeWateredDate: streak.lastOnTimeWateredDate,
+        wateringHistory: streak.wateringHistory,
+      };
+    });
     setSavedPlants(updated);
 
     const plantToUpdate = updated.find((p) => p.id === plantId);
     if (user && plantToUpdate) {
       await updatePlantInFirestore(user.uid, plantToUpdate);
     }
-    setToastMessage({ text: "Plant marked as watered today!", type: "success" });
-    setTimeout(() => setToastMessage(null), 3000);
+    setToastMessage({ text: feedback, type: "success" });
+    setTimeout(() => setToastMessage(null), 3500);
   };
 
   const handleUpdatePlantInterval = async (plantId: string, newInterval: number) => {
@@ -243,9 +265,10 @@ function FloraGuideMain() {
     dismissLanding();
     setIsLoadingIdentification(true);
     try {
+      const authHeaders = await getAuthHeaders();
       const res = await fetch("/api/identify-plant", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
           imageBase64: payload.base64,
           mimeType: payload.mimeType,
@@ -255,6 +278,10 @@ function FloraGuideMain() {
       });
 
       const json = await res.json();
+      if (res.status === 402 || json?.code === "FREE_LIMIT_REACHED") {
+        openUpgradeModal("identify");
+        throw new Error(json.error || "Daily free plant identification limit reached.");
+      }
       if (!res.ok || !json.success) {
         throw new Error(json.error || "Plant identification failed. Please try a clearer photo.");
       }
@@ -277,12 +304,21 @@ function FloraGuideMain() {
       throw err;
     } finally {
       setIsLoadingIdentification(false);
+      refreshStatus();
     }
   };
 
   // Save Plant to Garden
-  const handleSaveToGarden = (nickname: string, wateringInterval: number) => {
+  const handleSaveToGarden = (
+    nickname: string,
+    wateringInterval: number,
+    extras?: { room: string; personality: PlantPersonality }
+  ) => {
     if (!activePlant || !activePlantImage) return;
+
+    const assignedRoom = extras?.room || "Living Room";
+    const assignedPersonality = extras?.personality || generatePlantPersonality(activePlant);
+    const todayKey = new Date().toISOString().split("T")[0];
 
     const newPlant: SavedPlant = {
       id: `plant_${Date.now()}`,
@@ -292,12 +328,18 @@ function FloraGuideMain() {
       dateAdded: new Date().toISOString(),
       lastWateredDate: new Date().toISOString(),
       wateringIntervalDays: wateringInterval || 7,
-      location: "Indoor",
+      location: assignedRoom,
+      room: assignedRoom,
+      personality: assignedPersonality,
+      wateringStreak: 1,
+      bestWateringStreak: 1,
+      lastOnTimeWateredDate: todayKey,
+      wateringHistory: [todayKey],
       healthScore: 95,
       growthLogs: [
         {
           id: `log_init_${Date.now()}`,
-          date: new Date().toISOString().split("T")[0],
+          date: todayKey,
           heightCm: 25,
           leafCount: 8,
           notes: "Added to My Garden collection.",
@@ -309,7 +351,54 @@ function FloraGuideMain() {
     if (user) {
       savePlantToFirestore(user.uid, newPlant);
     }
-    showToast(`Added "${newPlant.nickname}" to My Garden!`);
+    showToast(`Added "${newPlant.nickname}" (${assignedPersonality.title}) to ${assignedRoom}!`);
+  };
+
+  // Update a plant's assigned room
+  const handleUpdatePlantRoom = (plantId: string, room: string) => {
+    setSavedPlants((prev) =>
+      prev.map((p) => {
+        if (p.id !== plantId) return p;
+        const updated: SavedPlant = { ...p, room, location: room };
+        if (reportCardPlant?.id === plantId) {
+          setReportCardPlant(updated);
+        }
+        if (user) {
+          updatePlantInFirestore(user.uid, updated);
+        }
+        return updated;
+      })
+    );
+    showToast(`Moved plant to ${room}.`);
+  };
+
+  // Update a plant's nickname & personality (from report card modal or garden)
+  const handleUpdatePlantPersonality = (
+    plantId: string,
+    nickname: string,
+    personality: PlantPersonality
+  ) => {
+    const isSavedInList = savedPlants.some((p) => p.id === plantId);
+    if (!isSavedInList) {
+      setReportCardPlant((prev) =>
+        prev && prev.id === plantId ? { ...prev, nickname, personality } : prev
+      );
+      return;
+    }
+
+    setSavedPlants((prev) =>
+      prev.map((p) => {
+        if (p.id !== plantId) return p;
+        const updated: SavedPlant = { ...p, nickname, personality };
+        if (reportCardPlant?.id === plantId) {
+          setReportCardPlant(updated);
+        }
+        if (user) {
+          updatePlantInFirestore(user.uid, updated);
+        }
+        return updated;
+      })
+    );
   };
 
   // Add Growth Log Handler
@@ -372,12 +461,26 @@ function FloraGuideMain() {
     )
   );
 
-  // Water Plant Handler
+  // Water Plant Handler (updates care streak)
   const handleWaterPlant = (plantId: string) => {
+    let feedback = "Plant marked as watered today!";
     setSavedPlants((prev) =>
       prev.map((p) => {
         if (p.id === plantId) {
-          const updated = { ...p, lastWateredDate: new Date().toISOString() };
+          const streak = calculateWateringStreakOnWater(p);
+          feedback = streak.wasAlreadyWateredToday
+            ? `Already watered today (${streak.wateringStreak}-water streak).`
+            : streak.wasOnTime
+            ? `Watered on time! ${streak.wateringStreak}-water streak.`
+            : "Watered today — new care streak started!";
+          const updated: SavedPlant = {
+            ...p,
+            lastWateredDate: new Date().toISOString(),
+            wateringStreak: streak.wateringStreak,
+            bestWateringStreak: streak.bestWateringStreak,
+            lastOnTimeWateredDate: streak.lastOnTimeWateredDate,
+            wateringHistory: streak.wateringHistory,
+          };
           if (user) {
             updatePlantInFirestore(user.uid, updated);
           }
@@ -386,7 +489,7 @@ function FloraGuideMain() {
         return p;
       })
     );
-    showToast("Plant marked as watered today! 💧");
+    showToast(feedback);
   };
 
   // Fertilize Plant Handler
@@ -524,9 +627,9 @@ function FloraGuideMain() {
           savedCount={savedPlants.length}
           onHome={handleGoHome}
           isLanding={showLanding || activeTab === "home"}
-          onOpenLiveVoice={() => setIsGlobalLiveVoiceOpen(true)}
           onOpenReminders={() => handleTabChange("reminders")}
           onOpenExport={() => setIsExportModalOpen(true)}
+          onOpenBetaStats={() => setIsBetaStatsOpen(true)}
           dueWateringCount={dueWateringCount}
         />
 
@@ -652,6 +755,35 @@ function FloraGuideMain() {
                   onOpenChatWithPlant={() => setActiveTab("chat")}
                   onOpenDoctorWithPlant={() => setIsDoctorModalOpen(true)}
                   onOpenCalculator={() => setIsCalculatorModalOpen(true)}
+                  onOpenReportCard={(personality, nickname, room) => {
+                    const existing = savedPlants.find(
+                      (p) =>
+                        p.plantData.commonName === activePlant.commonName ||
+                        p.plantData.scientificName === activePlant.scientificName
+                    );
+                    if (existing) {
+                      setReportCardPlant({
+                        ...existing,
+                        personality: existing.personality || personality,
+                      });
+                    } else {
+                      setReportCardPlant({
+                        id: `preview_${Date.now()}`,
+                        nickname: nickname || activePlant.commonName,
+                        plantData: activePlant,
+                        imageUrl: activePlantImage || "",
+                        dateAdded: new Date().toISOString(),
+                        lastWateredDate: new Date().toISOString(),
+                        wateringIntervalDays: 7,
+                        location: room,
+                        room,
+                        personality,
+                        healthScore: 95,
+                        wateringStreak: 0,
+                        bestWateringStreak: 0,
+                      });
+                    }
+                  }}
                 />
               </motion.div>
             )}
@@ -676,6 +808,8 @@ function FloraGuideMain() {
                   onLoadStarterPlants={handleLoadStarterPlants}
                   onOpenReminders={() => handleTabChange("reminders")}
                   onOpenExport={() => setIsExportModalOpen(true)}
+                  onUpdatePlantRoom={handleUpdatePlantRoom}
+                  onOpenReportCard={(plant) => setReportCardPlant(plant)}
                 />
               </motion.div>
             )}
@@ -776,28 +910,22 @@ function FloraGuideMain() {
         onEmptyRecycleBin={handleEmptyRecycleBin}
       />
 
-      {/* Global Gemini Live Voice Modal */}
-      <LiveBotanistVoiceModal
-        isOpen={isGlobalLiveVoiceOpen}
-        onClose={() => setIsGlobalLiveVoiceOpen(false)}
+      {/* Shareable Plant Report Card Modal */}
+      <PlantReportCardModal
+        plant={reportCardPlant}
+        isOpen={!!reportCardPlant}
+        onClose={() => setReportCardPlant(null)}
+        onUpdatePersonality={handleUpdatePlantPersonality}
       />
 
-      {/* Floating Gemini Live Voice Button */}
-      <div className="fixed bottom-20 left-4 sm:bottom-6 sm:left-6 z-40">
-        <button
-          onClick={() => setIsGlobalLiveVoiceOpen(true)}
-          className="relative px-3.5 py-3 sm:px-4 sm:py-3.5 rounded-full bg-gradient-to-r from-emerald-800 to-teal-800 hover:from-emerald-700 hover:to-teal-700 text-white shadow-xl hover:shadow-2xl transition-all cursor-pointer border border-emerald-400/40 flex items-center gap-2 group active:scale-95"
-          title="Talk with Botanist Voice (Gemini Live API)"
-          aria-label="Talk with Botanist Voice"
-        >
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-300"></span>
-          </span>
-          <Mic className="w-4 h-4 text-emerald-200 group-hover:scale-110 transition-transform" />
-          <span className="text-xs font-bold tracking-wide hidden sm:inline">FloraVoice</span>
-        </button>
-      </div>
+      {/* Premium Membership & Whop Checkout Modal */}
+      <PremiumUpgradeModal />
+
+      {/* Owner-Only Private Beta Cost & Reliability Dashboard */}
+      <OwnerBetaDashboardModal
+        isOpen={isBetaStatsOpen}
+        onClose={() => setIsBetaStatsOpen(false)}
+      />
 
       {/* Floating Recycle Bin Button at Bottom Corner */}
       <div className="fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-40">
@@ -864,7 +992,9 @@ export default function App() {
     <ThemeProvider>
       <LanguageProvider>
         <AuthProvider>
-          <FloraGuideMain />
+          <SubscriptionProvider>
+            <FloraGuideMain />
+          </SubscriptionProvider>
         </AuthProvider>
       </LanguageProvider>
     </ThemeProvider>

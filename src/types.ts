@@ -99,6 +99,8 @@ export interface PlantData {
   commonProblems: PlantProblem[];
   quickChecklist: string[];
   botanicalTrivia?: string;
+  safetyNote?: string;
+  edibilityWarning?: string;
 }
 
 export interface GrowthLogEntry {
@@ -108,6 +110,13 @@ export interface GrowthLogEntry {
   leafCount: number;
   notes?: string;
   photoUrl?: string;
+}
+
+export interface PlantPersonality {
+  title: string;
+  archetype: string;
+  tagline: string;
+  vibe: string;
 }
 
 export interface SavedPlant {
@@ -121,6 +130,12 @@ export interface SavedPlant {
   lastFertilizedDate?: string;
   fertilizingIntervalDays?: number;
   location: string;
+  room?: string;
+  personality?: PlantPersonality;
+  wateringStreak?: number;
+  bestWateringStreak?: number;
+  lastOnTimeWateredDate?: string;
+  wateringHistory?: string[]; // YYYY-MM-DD, capped at 30 recent dates
   notes?: string;
   healthScore?: number; // 0 to 100
   growthLogs?: GrowthLogEntry[];
@@ -151,6 +166,12 @@ export interface LeafDiagnosis {
   }>;
   prognosis: string;
   estimatedRecoveryTime: string;
+  confidence?: "low" | "medium" | "high";
+  possibleCauses?: string[];
+  supportingEvidence?: string[];
+  needsMoreInfo?: boolean;
+  followUpQuestions?: string[];
+  safetyNote?: string;
 }
 
 export interface WeatherCurrent {

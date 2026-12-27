@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { motion } from "motion/react";
 import {
   Link2,
-  Image as ImageIcon,
+  Camera,
+  Upload,
   RefreshCw,
   X,
   CheckCircle2,
@@ -15,7 +16,9 @@ import {
 } from "lucide-react";
 import { SAMPLE_PLANTS, SamplePlantItem } from "../data/samplePlants";
 import { urlToBase64 } from "../utils/imageHelper";
+import { compressImageFile } from "../utils/plantFun";
 import { useLanguage } from "../context/LanguageContext";
+import { useSubscription } from "../context/SubscriptionContext";
 
 interface ImageUploaderProps {
   onIdentify: (imageData: { base64: string; mimeType: string; notes: string; language?: string }) => Promise<void>;
@@ -24,6 +27,7 @@ interface ImageUploaderProps {
 
 export const ImageUploader: React.FC<ImageUploaderProps> = ({ onIdentify, isLoading }) => {
   const { t, language } = useLanguage();
+  const { isPremium, remaining, limits, openUpgradeModal } = useSubscription();
   const [imageUrl, setImageUrl] = useState<string>("");
   const [inputUrl, setInputUrl] = useState<string>("");
   const [imageLoadError, setImageLoadError] = useState(false);
@@ -32,6 +36,33 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({ onIdentify, isLoad
   const [loadingSampleId, setLoadingSampleId] = useState<string | null>(null);
   const [nonPlantAlert, setNonPlantAlert] = useState<string | null>(null);
   const [loadingStep, setLoadingStep] = useState<number>(0);
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
+  const [photoSourceLabel, setPhotoSourceLabel] = useState<string | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>, sourceLabel: string) => {
+    const file = e.target.files?.[0];
+    // Reset input value so selecting the same photo again triggers onChange
+    e.target.value = "";
+    if (!file) return;
+
+    setIsProcessingPhoto(true);
+    setSampleError(null);
+    setNonPlantAlert(null);
+    setImageLoadError(false);
+
+    try {
+      const { dataUrl } = await compressImageFile(file, 960, 0.78);
+      setImageUrl(dataUrl);
+      setInputUrl("");
+      setPhotoSourceLabel(sourceLabel);
+    } catch (err: any) {
+      setSampleError(err?.message || "Could not load photo. Please try a JPEG, PNG, or WebP image.");
+    } finally {
+      setIsProcessingPhoto(false);
+    }
+  };
 
   // Cycling loading step messages
   useEffect(() => {
@@ -59,6 +90,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({ onIdentify, isLoad
     setImageLoadError(false);
     setSampleError(null);
     setNonPlantAlert(null);
+    setPhotoSourceLabel(null);
   };
 
   const handlePasteClipboard = async () => {
@@ -162,7 +194,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({ onIdentify, isLoad
           {t("identify.title", "Identify Any Plant in Seconds")}
         </h1>
         <p className="text-xs sm:text-base text-stone-600 leading-relaxed font-sans">
-          Paste any image link (URL) of a houseplant, flower, tree, or succulent for instant clinical taxonomy and care instructions.
+          Snap a photo with your camera, upload from your gallery, or paste a plant image link for instant taxonomy and care instructions.
         </p>
       </div>
 
@@ -215,12 +247,55 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({ onIdentify, isLoad
           </div>
         )}
 
+        {/* Direct Camera & Photo Upload Bar */}
+        <div className="space-y-3 relative z-10">
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(e) => handleFileSelected(e, "Camera Photo")}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            className="hidden"
+            onChange={(e) => handleFileSelected(e, "Uploaded Photo")}
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              id="identify-take-photo-btn"
+              type="button"
+              disabled={isLoading || isProcessingPhoto}
+              onClick={() => cameraInputRef.current?.click()}
+              className="py-3.5 px-5 rounded-2xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+            >
+              <Camera className="w-4 h-4" />
+              <span>{isProcessingPhoto ? "Processing photo…" : "Take Photo"}</span>
+            </button>
+
+            <button
+              id="identify-upload-photo-btn"
+              type="button"
+              disabled={isLoading || isProcessingPhoto}
+              onClick={() => fileInputRef.current?.click()}
+              className="py-3.5 px-5 rounded-2xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 hover:bg-stone-50 dark:hover:bg-stone-700 disabled:opacity-60 text-stone-800 dark:text-stone-100 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <Upload className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+              <span>Upload from Device</span>
+            </button>
+          </div>
+        </div>
+
         {/* Link Input Bar */}
         <div className="space-y-2 relative z-10">
           <label className="block text-xs font-bold text-stone-700 flex items-center justify-between font-sans">
             <span className="flex items-center gap-1.5">
               <Link2 className="w-4 h-4 text-emerald-700" />
-              <span>Plant Specimen Image Link (URL Only)</span>
+              <span>Or Paste an Image Link (URL)</span>
             </span>
             <span className="text-3xs text-stone-400 font-normal">HTTP / HTTPS direct image links</span>
           </label>
@@ -337,9 +412,10 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({ onIdentify, isLoad
                       e.stopPropagation();
                       setImageUrl("");
                       setInputUrl("");
+                      setPhotoSourceLabel(null);
                     }}
                     className="absolute top-3 right-3 p-2 bg-stone-900/80 hover:bg-stone-900 text-white rounded-full transition-all shadow-lg backdrop-blur-md z-20"
-                    aria-label="Remove image link"
+                    aria-label="Remove image"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -348,7 +424,11 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({ onIdentify, isLoad
                 {!imageLoadError && (
                   <div className="absolute bottom-3 left-3 px-3 py-1 bg-stone-950/80 text-emerald-300 text-xs font-mono rounded-lg backdrop-blur-md flex items-center gap-2 border border-emerald-500/30 z-20">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    {isLoading ? "DIAGNOSTIC SCAN IN PROGRESS..." : "IMAGE LINK READY"}
+                    {isLoading
+                      ? "DIAGNOSTIC SCAN IN PROGRESS..."
+                      : photoSourceLabel
+                      ? `${photoSourceLabel.toUpperCase()} READY`
+                      : "IMAGE LINK READY"}
                   </div>
                 )}
               </div>
@@ -356,13 +436,13 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({ onIdentify, isLoad
           ) : (
             <div className="space-y-3 max-w-md">
               <div className="w-16 h-16 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center mx-auto shadow-3xs">
-                <Link2 className="w-8 h-8" />
+                <Camera className="w-8 h-8" />
               </div>
               <p className="text-base sm:text-lg font-heading font-bold text-stone-900">
-                Accepts Image Links (URL) Only
+                Snap, Upload, or Paste a Link
               </p>
               <p className="text-xs text-stone-500 font-sans leading-relaxed">
-                Paste any direct image link into the bar above, or choose from our sample specimen links below to run instant taxonomy and care diagnosis.
+                Use your phone camera or upload a photo for instant plant identification, paste a direct image URL, or pick a sample specimen below.
               </p>
             </div>
           )}
@@ -411,6 +491,22 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({ onIdentify, isLoad
               </>
             )}
           </button>
+
+          {!isPremium && (
+            <div className="flex items-center justify-center gap-2 text-xs text-stone-500 dark:text-stone-400 mt-3 tabular-nums">
+              <span>
+                {remaining.identify} of {limits.identify} free plant scans remaining today
+              </span>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => openUpgradeModal("identify")}
+                className="text-emerald-700 dark:text-emerald-400 font-semibold hover:underline cursor-pointer whitespace-nowrap"
+              >
+                See plans
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Dynamic Loading Step Indicator */}

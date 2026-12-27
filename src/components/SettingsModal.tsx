@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { X, Globe, Moon, Sun, Bell, Shield, Heart, Sprout, Mic, Volume2, VolumeX, Database, Download } from "lucide-react";
+import { X, Globe, Moon, Sun, Bell, Shield, Heart, Sprout, Volume2, VolumeX, Database, Download } from "lucide-react";
 import { useLanguage, LANGUAGE_NAMES, SupportedLanguage } from "../context/LanguageContext";
 import { useTheme } from "../context/ThemeContext";
 import { isVoiceEnabled, setVoiceEnabled } from "../utils/speechVoice";
@@ -136,9 +136,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <VolumeX className="w-4 h-4 text-rose-500 dark:text-rose-400" />
               )}
               <div>
-                <p className="font-bold text-stone-900 dark:text-white">Voice Audio & Speech</p>
+                <p className="font-bold text-stone-900 dark:text-white">Read-Aloud Speech</p>
                 <p className="text-[10px] text-stone-500 dark:text-stone-400">
-                  {voiceEnabled ? "Voice is ON (Read aloud & spoken assistant)" : "Voice is TURNED OFF (Muted)"}
+                  {voiceEnabled ? "Read aloud is ON" : "Read aloud is OFF (Muted)"}
                 </p>
               </div>
             </div>
@@ -151,16 +151,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   : "bg-rose-100 dark:bg-rose-950/80 hover:bg-rose-200 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800"
               }`}
             >
-              {voiceEnabled ? "Turn Off Voice" : "Turn On Voice"}
+              {voiceEnabled ? "Turn Off" : "Turn On"}
             </button>
           </div>
 
-          {/* Voice Persona Selection (only active if voice is enabled) */}
+          {/* Read-Aloud Persona Selection (only active if read-aloud is enabled) */}
           <div className={`p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/80 border border-stone-200/80 dark:border-stone-700/80 flex items-center justify-between transition-opacity ${!voiceEnabled ? "opacity-50" : ""}`}>
             <div className="flex items-center gap-2.5">
-              <Mic className="w-4 h-4 text-teal-800 dark:text-teal-400" />
+              <Volume2 className="w-4 h-4 text-teal-800 dark:text-teal-400" />
               <div>
-                <p className="font-bold text-stone-900 dark:text-white">Botanist Voice Persona</p>
+                <p className="font-bold text-stone-900 dark:text-white">Read-Aloud Voice</p>
                 <p className="text-[10px] text-stone-500 dark:text-stone-400">
                   {selectedVoice === "female" ? "🌸 Eleanor (Female)" : "🌿 Julian (Male)"}
                 </p>

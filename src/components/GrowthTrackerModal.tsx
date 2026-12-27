@@ -15,7 +15,6 @@ import {
   RotateCcw,
   FlipHorizontal,
   Maximize2,
-  Mic,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -28,7 +27,6 @@ import {
   Legend,
 } from "recharts";
 import { SavedPlant, GrowthLogEntry } from "../types";
-import { LiveBotanistVoiceModal } from "./LiveBotanistVoiceModal";
 
 interface GrowthTrackerModalProps {
   plant: SavedPlant | null;
@@ -69,9 +67,6 @@ export const GrowthTrackerModal: React.FC<GrowthTrackerModalProps> = ({
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [cameraFacingMode, setCameraFacingMode] = useState<"environment" | "user">("environment");
   const [cameraError, setCameraError] = useState<string | null>(null);
-
-  // Live Voice Modal state
-  const [isLiveVoiceOpen, setIsLiveVoiceOpen] = useState(false);
 
   // Lightbox preview for photos
   const [lightboxPhoto, setLightboxPhoto] = useState<{ url: string; title: string; date: string } | null>(null);
@@ -284,16 +279,6 @@ export const GrowthTrackerModal: React.FC<GrowthTrackerModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Live Voice API Button */}
-            <button
-              onClick={() => setIsLiveVoiceOpen(true)}
-              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-800 to-teal-800 hover:from-emerald-900 hover:to-teal-900 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
-              title="Talk with Botanist Voice via Gemini Live API"
-            >
-              <Mic className="w-3.5 h-3.5 text-emerald-300 animate-pulse" />
-              <span className="hidden sm:inline">Botanist Voice</span>
-            </button>
-
             <button
               onClick={() => {
                 stopCamera();
@@ -868,12 +853,6 @@ export const GrowthTrackerModal: React.FC<GrowthTrackerModalProps> = ({
         </div>
       )}
 
-      {/* GEMINI LIVE VOICE MODAL */}
-      <LiveBotanistVoiceModal
-        isOpen={isLiveVoiceOpen}
-        onClose={() => setIsLiveVoiceOpen(false)}
-        plant={plant}
-      />
     </div>
   );
 };

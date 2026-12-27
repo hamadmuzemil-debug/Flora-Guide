@@ -62,8 +62,8 @@
         },
         "imageUrl": {
           "type": "string",
-          "description": "Plant photograph URL",
-          "maxLength": 2048
+          "description": "Plant photograph URL or compressed base64 data URL",
+          "maxLength": 500000
         },
         "dateAdded": {
           "type": "string",
@@ -89,6 +89,31 @@
           "type": "string",
           "description": "Indoor/Outdoor/Balcony location",
           "maxLength": 128
+        },
+        "room": {
+          "type": "string",
+          "description": "Assigned home room for light & pet-safety filtering",
+          "maxLength": 128
+        },
+        "personality": {
+          "type": "object",
+          "description": "Generated plant personality archetype, title, tagline, and vibe"
+        },
+        "wateringStreak": {
+          "type": "integer",
+          "description": "Current consecutive on-time watering count"
+        },
+        "bestWateringStreak": {
+          "type": "integer",
+          "description": "Best recorded consecutive on-time watering count"
+        },
+        "lastOnTimeWateredDate": {
+          "type": "string",
+          "description": "YYYY-MM-DD date of last counted on-time watering"
+        },
+        "wateringHistory": {
+          "type": "array",
+          "description": "Recent YYYY-MM-DD watering dates (up to 30)"
         },
         "notes": {
           "type": "string",
@@ -128,6 +153,43 @@
         }
       },
       "required": ["id", "userId", "nickname", "deletedAt"]
+    },
+    "AdminMetricDaily": {
+      "title": "AdminMetricDaily",
+      "description": "Owner-only daily aggregated AI usage, latency, fallback, failure, and estimated USD cost rollup (no PII)",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "description": "UTC date key YYYY-MM-DD", "maxLength": 10 },
+        "attempts": { "type": "integer", "description": "Total AI model attempts" },
+        "successes": { "type": "integer", "description": "Successful AI attempts" },
+        "failures": { "type": "integer", "description": "Failed AI attempts" },
+        "fallbacks": { "type": "integer", "description": "Backup model fallback attempts" },
+        "totalCostUsd": { "type": "number", "description": "Estimated total USD cost across all attempts" },
+        "avgLatencyMs": { "type": "integer", "description": "Average attempt latency in ms" },
+        "identifyCostUsd": { "type": "number", "description": "Estimated USD cost for plant identification" },
+        "doctorCostUsd": { "type": "number", "description": "Estimated USD cost for Plant Doctor" },
+        "chatCostUsd": { "type": "number", "description": "Estimated USD cost for botanical chat" },
+        "trialCostUsd": { "type": "number", "description": "Estimated USD cost from 7-day trial users" },
+        "trialAttempts": { "type": "integer", "description": "Total AI attempts from 7-day trial users" },
+        "paidUsers": { "type": "integer", "description": "Unique paid user hashes observed on this date" },
+        "syncedAt": { "type": "string", "description": "ISO timestamp when rollup was synced", "maxLength": 64 }
+      },
+      "required": [
+        "dateKey",
+        "attempts",
+        "successes",
+        "failures",
+        "fallbacks",
+        "totalCostUsd",
+        "avgLatencyMs",
+        "identifyCostUsd",
+        "doctorCostUsd",
+        "chatCostUsd",
+        "trialCostUsd",
+        "trialAttempts",
+        "paidUsers",
+        "syncedAt"
+      ]
     }
   },
   "firestore": {
@@ -142,6 +204,10 @@
     "/users/{userId}/recycledPlants/{plantId}": {
       "schema": "RecycledPlant",
       "description": "User's soft-deleted plants in recycle bin"
+    },
+    "/adminMetrics/{dateKey}": {
+      "schema": "AdminMetricDaily",
+      "description": "Owner-only private daily AI beta cost and reliability rollups"
     }
   }
 }
